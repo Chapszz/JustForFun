@@ -61,6 +61,7 @@ const set = (k, v) => {
 let cfg = {
     sound: true,
     speed: 1,
+    eco: navigator.maxTouchPoints>0 && matchMedia("(any-pointer:coarse)").matches,
     level: 0,
     scenery: 3,
     bgm: 34,
@@ -466,6 +467,20 @@ function notify(t) {
   clearTimeout(toastT);
   toastT = setTimeout(() => el("toast").classList.remove("on"), 2850);
 }
+// Reduce visual samples without slowing decisions, audio or animation completion.
+const frameDefaults=new WeakMap();
+function sampleFrames(anim){
+  const e=anim.effect;if(!e?.getTiming)return;
+  if(!cfg.eco){if(frameDefaults.has(e)){e.updateTiming({easing:frameDefaults.get(e)});frameDefaults.delete(e)}return}
+  if(frameDefaults.has(e))return;
+  const t=e.getTiming();
+  if(!Number.isFinite(t.duration)||t.duration<40)return;
+  frameDefaults.set(e,t.easing);
+  e.updateTiming({easing:"steps("+Math.max(1,Math.round(t.duration*.03))+",end)"});
+}
+document.addEventListener("animationstart",ev=>{
+ if(cfg.eco&&ev.target.getAnimations)for(const a of ev.target.getAnimations())sampleFrames(a);
+},true);
 function syncSpeed43(){
   const button=topbar.querySelector('[data-do="speed"]');
   if(button)button.textContent=cfg.speed+"倍";
@@ -477,6 +492,7 @@ function top() {
         round("pause", "选项","log") +
         btn("speed", cfg.speed + "倍", "tiny")
       : page==="draft" ? '<button class="draftExit40" data-do="home">'+I("home")+'回到主界面</button>' : "") +
+    btn("eco",cfg.eco?"30帧 ✓":"30帧","tiny")+
     round(
       "sound",
       cfg.sound ? "关闭声音" : "开启声音",
@@ -510,7 +526,18 @@ document.addEventListener("keydown", e=>{
 function freezeClocks(){
   document.querySelectorAll(".seatTime i,.pickClock i").forEach(n=>n.getAnimations().forEach(a=>a.pause()));
 }
+// Decision journals started before 58.1 keep their original rules until the match ends.
+const latestRunes=[...runeText],latestFlash=spellText[2];
+const oldSkills581=[["热诚", "被动", "每次使用杀造成伤害，摸一张神秘牌。"], ["追击", "大招", "摸一张手牌。击杀或助攻后刷新。"], ["果决", "被动", "手牌均为万能牌。神秘牌可作杀或闪，计入神秘牌使用次数，无金币属性。"], ["星体束缚", "可选", "可令以杀造成伤害者跳过下次摸牌，以神秘牌造成伤害者跳过下次出牌。不同效果可并存，同类不叠加。"], ["调和命运", "大招", "令一名英雄跳过下个回合，期间不可选定。"], ["巨神之力", "被动", "仅首次摸牌阶段，选择将手牌补至 6 张或神秘牌补至 4 张。之后每个摸牌阶段摸 2 张手牌。"]];
+const rows581=oldSkills581.map(([n])=>herb.flatMap(h=>h.skills).find(row=>row[0]===n));
+const latestSkills581=rows581.map(row=>[...row]);
+function matchText581(current){
+  runeText.splice(0,5,...(current?latestRunes:['生命上限 +1，初始生命为 4','弃牌时可多留 1 张手牌','每回合可多用 1 张神秘牌','可单张购买，每回合可分两次购买','弃牌时可多留 1 张神秘牌']));
+  spellText[2]=current?latestFlash:latestFlash.split('可反制目标')[0];
+  rows581.forEach((row,i)=>row.splice(0,3,...(current?latestSkills581:oldSkills581)[i]));
+}
 function home() {
+  matchText581(true);
   backtrack = null;
   underlay = false;
   waiting = false;
@@ -671,12 +698,12 @@ function rules() {
     ],
     [
       "手牌与距离",
-      "初始 4 点生命，坚韧上限 5 点。灰格为护盾，先抵挡伤害，再扣生命。额外护盾可叠加，先于固定槽消耗。每人拥有三杀、三闪，执政官和赵信拥有六张万能牌。起手自选四张，摸牌阶段先自选两张手牌，再从神秘牌库底摸一张神秘牌，手牌最多六张。手牌背面均为一金币，花费、使用和弃置后回到自己的手牌库。",
+      "初始 4 点生命，坚韧初始 5 点。灰格为护盾，先抵挡伤害，再扣生命。额外护盾可叠加，先于固定槽消耗。默认三杀三闪，起手自选四张。主宰额外选择一张杀或闪加入手牌库，起手选五张。执政官的手牌均为万能牌，摸牌阶段先自选两张手牌，再从神秘牌库底摸一张神秘牌，手牌最多六张，主宰七张。手牌背面均为一金币，花费、使用和弃置后回到自己的手牌库。",
       "每回合默认可使用一次杀。距离按存活英雄的最短座次计算。受到杀时可打出闪抵挡，响应打出的杀不扣主动次数。",
     ],
     [
       "购买与弃牌",
-      "常规回合可花 2 至 6 张手牌，从牌库顶等量购买一次神秘牌，仅剩最后一张时可单买。精密允许分两次购买。默认每回合可使用三张神秘牌。回合外响应不占次数。",
+      "常规回合可用至少 2 张手牌，从牌库顶等量购买一次神秘牌，仅剩最后一张时可单买。精密允许分两次购买。默认每回合可使用三张神秘牌。回合外响应不占次数。",
       "弃牌阶段手牌、神秘牌各保留三张。武器和防具各一件。武器可卸下或替换。",
     ],
     [
@@ -686,8 +713,8 @@ function rules() {
     ],
     [
       "临死与赏金",
-      "从自己开始依次救援。每名英雄首次被金币买活需 2 金币，之后需 3 金币，回复至 1 点生命。致命伤害不触发受伤技能。腐败药水可多次救援。",
-      "未救活者阵亡，佛耶戈可通过君命接管阵亡者的资源。对局继续时自动领取赏金，首杀摸 2 张手牌，之后每次击杀摸 1 张。受牌库和消耗战限制。仅在其他英雄的常规回合结束时可传送，额外回合跳过摸牌，不能买牌或再次传送。",
+      "从自己开始依次救援。每名英雄首次被金币买活需 2 金币，之后需 3 金币，启迪持有者支付时只需 2 金币，回复至 1 点生命。致命伤害不触发受伤技能。腐败药水可多次救援。",
+      "未救活者阵亡，佛耶戈可通过君命接管阵亡者的资源。对局继续时自动领取赏金，首杀摸 2 张手牌，之后每次击杀摸 1 张。受牌库和消耗战限制。仅在其他英雄的常规回合结束时可传送，额外回合跳过摸牌，不能买牌或再次传送，不提前结算延迟效果。",
     ],
     [
       "消耗战",
@@ -731,8 +758,8 @@ function settings() {
     heading("设置") +
       '<div class="lobby"><h3>播放速度</h3>' +
       tabs(
-        ["正常速度", "两倍速度"],
-        cfg.speed === 1 ? "正常速度" : "两倍速度",
+        ["正常速度", "两倍速度", "三倍速度"],
+        ["正常速度","两倍速度","三倍速度"][cfg.speed-1],
         "rate",
       ) +
       "<p>仅加快 AI 和动画，保留玩家的思考时间。</p>" +
@@ -907,18 +934,22 @@ function gearSelect(k, labels, ico) {
           ico(i) +
           "<span>" +
           n +
-          "</span></button>",
+          "</span><small>"+esc((k==="rune"?runeText:spellText)[i])+"</small></button>",
       )
       .join("") +
     "</div>"
   );
+}
+function extraCard581(){
+ if(!g.v581||me.wild||!(me.hero===106||loadout.rune===1))return "";
+ return '<div class="seventh581">主宰 · 固定手牌库 '+["4 杀 3 闪","3 杀 4 闪"].map((v,i)=>'<button class="btn" data-do="preseventh:'+i+'" aria-pressed="'+(loadout.seventh===i)+'">'+v+'</button>').join("")+'</div>';
 }
 function prep() {
   const holder = el("prep");
   if (holder)
     holder.innerHTML =
       gearSelect("rune", runes, runeImage) +
-      gearSelect("spell", spells, spellImage);
+      gearSelect("spell", spells, spellImage)+extraCard581();
 }
 function crossScene(duration=950) {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -956,6 +987,11 @@ function draft(a) {
         : me.hero === 106
           ? "全符文生效 · 选择召唤师技能"
           : "选择召唤师技能";
+  if(!hero){
+    crossScene(500);
+    content.innerHTML=astral()+'<section class="selectionHall load581"><header><b>'+state+'</b><div id="timer"></div></header><div id="prep"></div><div id="confirmHero">'+draftCommit(a)+'</div></section>';
+    prep();return;
+  }
   content.innerHTML =
     astral() +
     '<section class="selectionHall"><header><b>' +
@@ -1006,13 +1042,13 @@ function draft(a) {
       .join("") +
     '</div><aside id="selected">' +
     heroCard(id) +
-    '</aside><div id="prep"></div><div id="confirmHero">' +
+    '</aside><div id="confirmHero">' +
     draftCommit(a) +
     "</div></section>";
   prep();
 }
 function draftCommit(a) {
-  if (a.who) return "<small>可提前配置符文和召唤师技能</small>";
+  if (a.who) return "";
   if (a.kind === "hero")
     return (
       '<button class="enterGame" data-do="lockHero:' +
@@ -1022,7 +1058,7 @@ function draftCommit(a) {
       ">确认英雄</button>"
     );
   const ready =
-    (a.kind === "spell" || loadout.rune != null) && loadout.spell != null;
+    (a.kind === "spell" || loadout.rune != null) && loadout.spell != null && (!extraCard581()||loadout.seventh!=null);
   return (
     '<button class="enterGame" data-do="lockGear" ' +
     (ready ? "" : "disabled") +
@@ -1878,7 +1914,7 @@ function refresh(aimOnly = false) {
       '</span></div>' +
       '<div class="meter steelMeter"><span>手牌 <b>' +
       me.hand.length +
-      ' / 6</b></span><span data-hint="剩余可用杀次数" class="killLeft">' +
+      ' / '+(me.v581&&rune(me,1)?7:6)+'</b></span><span data-hint="剩余可用杀次数" class="killLeft">' +
       crop(0) +
       "<b>" +
       (ar === Infinity ? "∞" : ar) +
@@ -2031,7 +2067,7 @@ function picker(a) {
       : "") +
     '<button class="peek" data-do="peek">返回</button></section>';
   if((a.royalPick || a.title?.startsWith("宝藏发掘")) && a.who===0 && !a.shopOpened){a.shopOpened=true;sample("store41")}
-  if(page==="draft" && a.kind==="draw" && n===6 && !a.coinIntro){
+  if(page==="draft" && a.kind==="draw" && (n===6||n===7) && !a.coinIntro){
     a.coinIntro=true;
     const stage=root.firstElementChild;
     stage.classList.add("mint","landing");
@@ -2042,7 +2078,7 @@ function picker(a) {
       node.style.setProperty("--reach",(1310-i*195)+"px");
       node.insertAdjacentHTML("beforeend",'<i class="mintCoin"></i>');
     });
-    const last=stage.querySelectorAll(".flipSteel")[5];
+    const last=stage.querySelectorAll(".flipSteel")[n-1];
     const finish=()=>{
       if(!stage.isConnected || input!==a || !stage.inert)return;
       stage.inert=false;
@@ -2227,6 +2263,8 @@ function statusRail(p) {
   if (g.active === p.id && p.more)
     tag("法力 +" + p.more, p.id, M[45].text, "#85cfff");
   if (p.debt) tag(M[64].n, p.id, M[64].text, "#ef8df9");
+  if(p.lessHand||p.lessMyst)tag("星体束缚",p.bardSource,"下次摸牌："+[p.lessHand&&"手牌−1",p.lessMyst&&"神秘牌−1"].filter(Boolean).join("、"),"#b5a0ff");
+  if(p.stasisPending)tag("调和命运",p.stasisSource,"常规回合结束时不可被选定。","#fdd575");
   if (p.skipDraw || p.skipPlay)
     tag(
       "星体束缚",
@@ -2238,8 +2276,9 @@ function statusRail(p) {
       "#b5a0ff",
     );
   if (p.stasis)
-    tag("调和命运", p.stasisSource, "不可被选定，跳过下一回合。", "#fdd575");
+    tag("调和命运", p.stasisSource, g.v581?"不可被选定。":"不可被选定，跳过下一回合。", "#fdd575");
   for (const s of g.ps) {
+    if(g.v581&&s.dead)continue;
     for (const [list, title, desc, tone] of [
       [s.delays, M[34].n, "来源英雄下回合准备阶段受到 1 点伤害。", "#52e0be"],
       [s.repeat, "绝念斩", "来源英雄下回合准备阶段受到 1 点伤害。", "#ff8ea2"],
@@ -2388,7 +2427,7 @@ function promptBox(a) {
     return;
   }
   if(a.ward){
-    el("notice").innerHTML=(a.threat===48?"反制对方的法杖庇护":"请选择一张法杖庇护")+"　"+btn("passWard","放弃","tiny");
+    el("notice").innerHTML=esc(a.title)+"　"+btn("passWard","放弃","tiny");
     return;
   }
   if (a.spellPrompt != null) {
@@ -2559,7 +2598,7 @@ function stop() {
 function storeGame() {
   if (g && !g.finished && journal)
     set(g.ranked?"rankSave54":"game25", {
-      seed: g.seed,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
+      seed: g.seed,v581:!!g.v581,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
       level: g.level,
       upgradeAt: g.upgradeAt,
       bladeAt: g.bladeAt,
@@ -2609,7 +2648,7 @@ function loadGame(saved, remaining = null, ranked = !!saved?.ranked) {
     !!(saved?.rev27??saved?.decisions?.length),
     saved ? saved.oldDeck33??true : false,
   );
-  g.ranked=ranked;
+  g.ranked=ranked;g.v581=saved?!!saved.v581:true;matchText581(g.v581);
   g.rev58=saved?.rev58??saved?.decisions?.length??0;g.old58=g.rev58>0;
   g.rev57=saved?.rev57??saved?.decisions?.length??0;g.old57=g.rev57>0;
   g.rev56=saved?.rev56??saved?.decisions?.length??0;g.old56=g.rev56>0;
@@ -2813,6 +2852,9 @@ function next(d) {
   dispatch(n);
 }
 function auto(ms, fn) {
+  if(cfg.eco&&ms>40)requestAnimationFrame(()=>{
+    if(cfg.eco&&world.getAnimations)for(const anim of world.getAnimations({subtree:true}))sampleFrames(anim);
+  });
   const id = seq;
   autoT = setTimeout(() => {
     if (!paused && id === seq) fn();
@@ -3103,6 +3145,7 @@ function resumeTask() {
   }
   let human = a.who === 0 && !me.dead;
   if (page === "draft") {
+    if(a.kind==="seventh"){auto(10,()=>next(human?(loadout.seventh??a.def):a.def));return}
     if (human && ["rune", "spell"].includes(a.kind) && loadout.locked) {
       auto(10, () => next(loadout[a.kind] ?? a.auto));
       return;
@@ -3132,9 +3175,9 @@ function resumeTask() {
             : a.kind === "respond"
               ? 780
               : 550);
-    const botDelay = a.ward?(850+Math.random()*1750)/cfg.speed:a.requested
+    const botDelay = .68*(a.ward?(850+Math.random()*1750)/cfg.speed:a.requested
       ? (950 + Math.random() * 650) / cfg.speed
-      : wait / cfg.speed;
+      : wait / cfg.speed);
     if (page === "match") {
       seatClocks(a.ward?5000:botDelay);
       el("targetLine").innerHTML = "";
@@ -3420,7 +3463,7 @@ function updateGround() {
     owner,
     a.card || a.as || a.fromSecret ? "secret" : "hand",
   );
-  b.style.setProperty("--travel", cfg.speed === 1 ? "960ms" : "710ms");
+  b.style.setProperty("--travel", cfg.speed === 1 ? "960ms" : cfg.speed===3?"320ms":"710ms");
   const source = el("seats")?.children[owner];
   if(!returning)source?.animate(
     [
@@ -4136,7 +4179,7 @@ function flyBarrel(a){
  ghost.style.cssText="left:"+x+"px;top:"+y+"px;width:"+w+"px;height:"+card.offsetHeight+"px";
  world.append(ghost);
  card.style.visibility="hidden";
- const duration=490/Math.sqrt(cfg.speed);
+ const duration=490/(cfg.speed===3?3:Math.sqrt(cfg.speed));
  sound("moveCard");
  ghost.animate([{translate:"-50% -50%"},{translate:"calc(-50% + "+(tx-x)*.52+"px) calc(-50% + "+((ty-y)*.52-85)+"px)",scale:".75",offset:.48},{translate:"calc(-50% + "+(tx-x)+"px) calc(-50% + "+(ty-y)+"px)",scale:".18"}],{duration,easing:"cubic-bezier(.32,.04,.22,1)",fill:"both"}).onfinish=()=>ghost.remove();
  const flight={start:performance.now(),duration:duration+110};
@@ -4217,6 +4260,7 @@ function effect(a) {
   if(fx==="bounty")ms=2900+95*a.qty;
   if(fx==="absorb")ms=1650;
   if (a.transfer || fx === "deal") ms = (a.transfer ? 2150 : 980) + 85 * a.qty;
+  const refTime=ms;
   ms = Math.max(ms / cfg.speed, fx === "roll" ? 2300 : a.card ? 2070 : 0);
   if (fx === "recast" || fx === "drop")
     ms = Math.max(2200, (2500 + 250 * a.qty) / cfg.speed);
@@ -4244,6 +4288,7 @@ function effect(a) {
   if(who!==0 && fx==="draw"&&!a.ordinary&&!a.transfer&&!a.skillName)ms=Math.min(ms,cfg.speed===1?1260:940);
   if (a.angel) ms = 2600;
   if (fx === "soul") ms = 1550;
+  if(cfg.speed===3)ms=Math.max(160,Math.round(Math.max(refTime,ms)/3));
   if(fx==="request"){ms= Math.max(950,1550/cfg.speed);seatClocks(ms);}
   el("notice").innerHTML =
     a.card ||
@@ -4558,7 +4603,7 @@ function effect(a) {
     enqueueVisual(
       a,
       html,
-      a.hero===103 && a.skillName==="枪火谈判" ? 680 : Math.max(1450, Math.min(ms, panel ? 3250 : a.card ? 1700 : 1950)),
+      cfg.speed===3 ? Math.max(310,ms) : a.hero===103 && a.skillName==="枪火谈判" ? 680 : Math.max(1450, Math.min(ms, panel ? 3250 : a.card ? 1700 : 1950)),
     );
     next();
     return;
@@ -4617,7 +4662,7 @@ function effect(a) {
     const arrival=played?.getAnimations().find(anim=>anim.animationName==="fromOwner");
     ms=arrival?Math.max(0,arrival.effect.getTiming().duration-(arrival.currentTime||0)):(cfg.speed===1?960:710);
   }
-  if(fx==="roll"&&a.target!=null)ms=cfg.speed===1?2090:1640;
+  if(fx==="roll"&&a.target!=null)ms=cfg.speed===1?2090:cfg.speed===3?820:1640;
   auto(ms, () => {
     if (fx === "roll") rememberPlay(a);
     next();
@@ -4630,7 +4675,7 @@ function rewind(timeout = false) {
   const seconds = Math.max(0.05, amount - (performance.now() - prev) / 1000);
   loadGame(
     {
-      seed: g.seed,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
+      seed: g.seed,v581:!!g.v581,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
       level: g.level,
       upgradeAt: g.upgradeAt,
       bladeAt: g.bladeAt,
@@ -4844,8 +4889,12 @@ function control(key, val) {
       soundOn(cfg);
       top();
       break;
+    case "eco":
+      cfg.eco=!cfg.eco;
+      for(const anim of document.getAnimations?.()||[])sampleFrames(anim);
+      top();notify(cfg.eco?"30 帧省电模式已开启":"省电模式已关闭");break;
     case "speed":
-      cfg.speed = cfg.speed === 1 ? 2 : 1;
+      cfg.speed = cfg.speed%3+1;
       syncSpeed43();
       break;
     case "full":
@@ -4998,6 +5047,7 @@ function control(key, val) {
         next(loadout[input.kind]);
       }
       break;
+    case "preseventh":
     case "prerune":
     case "prespell": {
       if (!me.hero) return;

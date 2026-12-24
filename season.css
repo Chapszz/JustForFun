@@ -2732,3 +2732,19 @@ body:before {
 .phone57 #world #top .menuHandle{width:60px;height:60px}
 .phone57 #world .spellAsk .castSpell,.phone57 #world .spellAsk .skipSpell{min-height:58px;min-width:58px}
 .phone57 #world .btn:active{filter:brightness(1.22)}
+
+/* 58.1 · 独立配置页 */
+#world .selectionHall:not(.load581) #confirmHero{left:591px;width:348px;top:729px;height:84px}
+#world .load581 header{left:300px;width:1000px;text-align:center;top:42px}
+#world .load581 #prep{top:140px;left:118px;width:1364px;height:auto;display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:18px 44px}
+#world .load581 #prep .preGear{display:grid;grid-template-columns:1fr;gap:11px}
+#world .load581 #prep .preGear strong{writing-mode:horizontal-tb;translate:none;letter-spacing:4px;font-size:25px;text-align:left;padding:0 0 10px 6px;border-bottom:1px solid #b0905366}
+#world .load581 #prep button[data-do^=pre]{display:grid;grid-template-columns:78px 1fr;grid-template-rows:auto auto;column-gap:12px;row-gap:3px;align-content:center;align-items:center;justify-items:start;text-align:left;width:100%;height:97px;padding:7px 18px;border:1px solid #587a86;background:linear-gradient(105deg,#132f43fa,#091724e8);border-radius:8px;filter:none;opacity:1;color:#f6dfac;font-size:21px;line-height:1.15}
+#world .load581 #prep button[data-do^=prespell]{height:124px}
+#world .load581 #prep .preGear button :is(.spell,.rune){grid-row:1/3;justify-self:center}
+#world .load581 #prep button small{font:18px/1.35 "Microsoft YaHei",sans-serif;color:#d2e4ef;white-space:normal}
+#world .load581 #prep button[data-do^=pre]:is([aria-pressed=true],:hover){border-color:#f8d48f;background:linear-gradient(100deg,#504327,#122f3e);box-shadow:0 0 16px #e3b9604d,inset 0 0 12px #ffc75629}
+#world .load581 #prep .seventh581{grid-column:1/3;display:flex;align-items:center;justify-content:center;gap:18px;color:#ffdf98;font-size:21px}
+#world .load581 #prep .seventh581 button[data-do]{display:block;width:176px;height:50px;text-align:center;padding:4px}
+#world .load581 #confirmHero{top:799px;left:575px;width:450px;height:77px}
+#world #gameTools [data-do=eco]{width:65px;border-radius:20px;font-size:15px;color:#f7deb0}

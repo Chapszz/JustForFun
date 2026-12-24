@@ -305,7 +305,7 @@ function hush(){
   voices.clear();
   activeLines.clear();
 }
-function playLine(hero,id){
+function playLine(hero,id,boost=1){
   lastPlayed.set(hero,({v39:"v129",v58:"v184",v82:"v144"})[id]||id);
   const url="./voices/"+id+".mp3";
   const v={hero,order:++lineNumber};
@@ -353,7 +353,7 @@ function playLine(hero,id){
   function fallback(){
     if(!voices.has(v))return;
     const a=v.audio=new Audio(url);
-    a.volume=vol.voice/100;
+    a.volume=Math.min(1,vol.voice/100*boost);
     a.onplaying=()=>{if(!v.started)begin()};
     a.onended=a.onerror=finish;
     a.play().catch(finish);
@@ -363,7 +363,7 @@ function playLine(hero,id){
     if(!buf)return fallback();
     if(!voices.has(v))return;
     const src=v.source=ac.createBufferSource(), gain=v.gainNode=ac.createGain();
-    gain.gain.value=vol.voice/100;
+    gain.gain.value=vol.voice/100*boost;
     src.buffer=buf;
     src.connect(gain);gain.connect(ac.destination);
     src.onended=finish;
@@ -400,7 +400,7 @@ export function say(hero, key, important = false) {
     .filter(([k]) => (key==="随机牌" ? /^牌[0-9]+$/.test(k) : key instanceof RegExp ? key.test(k) : k === key))
     .map((x) => x[1]);
   if (!ids.length) return;
-  playLine(hero,key==="随机牌" ? cycleVoice(hero,ids,lastPlayed.get(hero)) : ids[Math.floor(Math.random()*ids.length)]);
+  playLine(hero,key==="随机牌" ? cycleVoice(hero,ids,lastPlayed.get(hero)) : ids[Math.floor(Math.random()*ids.length)],key==="受伤时"?1.25:1);
 }
 function music() {
   rustle(3, 710, 0.026, 0, "ambient");
