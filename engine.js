@@ -129,7 +129,7 @@ export function create(
   legacyDeck = false, replay22=false,replay26=false,oldDeck33=false,
 ) {
   let g = {
-    oldDeck33,seed,v59:true,
+    oldDeck33,seed,v59:true,v591:true,
     level: level ? 2 : 0,
     ps: [],
     stats: Array.from({ length: 5 }, () => ({
@@ -607,22 +607,19 @@ function* runMatch(g) {
     if (rec && !replaced)
       yield event("refill", name(p) + " 重铸补牌", p, null, { qty: 1 });
     p.m.push(c);
-    return true;
+    return c;
   }
   function* myst(p, n, purchase = false, recast = false, why = "") {
-    let k = 0;
+    let k = 0, lastCard;
     while (k < n && g.pile.length && !p.dead && !p.returning) {
       const c = takeMystery(why);
       empty();
-      if (
-        yield* receive(
-          p,
-          c,
-          recast,
-          purchase ? "购买" : recast ? "重铸" : why || "从牌堆",
-        )
-      )
+      const received = yield* receive(p, c, recast,
+        purchase ? "购买" : recast ? "重铸" : why || "从牌堆");
+      if (received) {
+        lastCard = received;
         k++;
+      }
     }
     if (k || purchase)
       yield event(
@@ -636,6 +633,7 @@ function* runMatch(g) {
         null,
         { qty: k, purchase: purchase ? n : 0, recast, why },
       );
+    return lastCard;
   }
   function* heal(p, n = 1, healer = p, skillName = "",showFull=false) {
     if (p.dead || p.burn !== null || (!showFull && p.hp >= healLimit(p))) return;
@@ -1017,8 +1015,9 @@ function* runMatch(g) {
         !(yield* defend(from, p, D, "狂沙猛攻")))
       )
         yield* hurt(p, from, 1, "技", false, "狂沙猛攻");
-      if (p.hero === 94 && attack) yield* draw(p, 1, "护卫");
     }
+    if (p.hero === 94 && attack && !p.dead && !p.returning && (!fatal || g.v591))
+      yield* draw(p, 1, "护卫");
     if (from && !from.dead) {
       if (from.hero === 88 && (attack || spell)) {
         yield* draw(from, 1, "贪婪");
@@ -1481,6 +1480,46 @@ function* runMatch(g) {
     }
     return false;
   }
+  function* guardTarget(t, convertedCard, locked = false) {
+    if (t.hero !== 94 || t.dead || t.returning) return;
+    const source = convertedCard ? M[convertedCard.id].n + "作杀" : "杀";
+    if (!g.pile.length) {
+      if (g.v591) yield event("ability", name(t)+" 触发护卫，神秘牌库已耗尽", t, null,
+        {skillName:"护卫", guardText:source+" · 神秘牌库已耗尽"});
+      return;
+    }
+    const guardText = "成为"+source+"的目标，摸一张神秘牌";
+    yield event("ability", name(t)+" 触发护卫，"+guardText, t, null,
+      {skillName:"护卫", guardText, guardDraw:true, qty:1});
+    // Use the card actually received, including a replacement drawn after a mushroom.
+    const c = yield* myst(t, 1, false, false, "护卫");
+    if (
+      !locked && c &&
+      ["武器", "防具"].includes(M[c.id].type) &&
+      (g.old13
+        ? !g.manualPassives ||
+          (yield* yes(t, "护卫 · 立即装备" + M[c.id].n + "？"))
+        : yield* ask(
+            t,
+            "护卫 摸到" + M[c.id].n,
+            [
+              option(
+                "立即装备",
+                true,
+                t[M[c.id].atk ? "weapon" : "armor"]?.id === c.id ? -1 : 3,
+              ),
+              option("留在手里", false),
+            ],
+            "respond",
+            10,
+            { auto: 1, guardGear: c },
+          ))
+    ) {
+      yield* loseM(t, c);
+      g.stats[t.id].secret++;
+      yield* equip(t, c,true);
+    }
+  }
   function* slash(
     p,
     q,
@@ -1546,48 +1585,15 @@ function* runMatch(g) {
     yield* afterPayment(p);
     for (let t of clockwise(p, list)) {
       if (t.dead || p.dead) continue;
+      // A mystery card used as Slash declares a target before any dodge or weapon judgment.
+      const guardedOnTarget = g.v591 && !!fromSecret;
+      if (guardedOnTarget) yield* guardTarget(t,fromSecret);
+      if (t.dead || t.returning || p.dead) continue;
       const danger=amount + +(emptyTargets.has(t));
       let evaded=stride && (yield* evade(t,p,"挺进破坏者 · 杀（判定前）",danger));
       const locked=stride && !evaded && (yield* judge(p,t,M[123].n))===1;
       if(locked)yield event("ability","挺进破坏者 · 此杀不可响应",p,t,{locked:true});
-      if (t.hero === 94 && g.pile.length) {
-        const before = new Set(t.m);
-        yield event(
-          "ability",
-          name(t) + " 触发护卫，成为杀的目标，摸一张神秘牌",
-          t,
-          null,
-          { skillName: "护卫", guardDraw: true, qty: 1 },
-        );
-        yield* myst(t, 1, false, false, "护卫");
-        let c = t.m.find((x) => !before.has(x));
-        if (
-          !locked && c &&
-          ["武器", "防具"].includes(M[c.id].type) &&
-          (g.old13
-            ? !g.manualPassives ||
-              (yield* yes(t, "护卫 · 立即装备" + M[c.id].n + "？"))
-            : yield* ask(
-                t,
-                "护卫 摸到" + M[c.id].n,
-                [
-                  option(
-                    "立即装备",
-                    true,
-                    t[M[c.id].atk ? "weapon" : "armor"]?.id === c.id ? -1 : 3,
-                  ),
-                  option("留在手里", false),
-                ],
-                "respond",
-                10,
-                { auto: 1, guardGear: c },
-              ))
-        ) {
-          yield* loseM(t, c);
-          g.stats[t.id].secret++;
-          yield* equip(t, c,true);
-        }
-      }
+      if (!guardedOnTarget) yield* guardTarget(t,fromSecret,locked);
       if (t.dead) continue;
       if(!stride)evaded=yield* evade(t,p,A,danger);
       const need = twin || (four && p.hero === 99) ? 2 : 1;

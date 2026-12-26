@@ -1,3 +1,4 @@
+import {animate, setPowerSaving} from "./motion.js";
 import {boardFit,boardPoint} from "./viewport.js";
 import {breakdown,settle,exportPoints,importPoints} from "./points.js";
 import { purchaseSound, sample, warmVoices, warmImpacts } from "./sound.js";
@@ -58,12 +59,14 @@ const set = (k, v) => {
     notify("浏览器存储不可用，此局暂时无法保存");
   }
 };
+const speeds = [1, 2, 2.5];
+const speedLabels = ["正常速度", "两倍速度", "2.5 倍速"];
 let cfg = {
     sound: true,
     speed: 1,
     eco: navigator.maxTouchPoints>0 && matchMedia("(any-pointer:coarse)").matches,
     level: 0,
-    scenery: 3,
+    scenery: 2,
     bgm: 34,
     voice: 82,
     sfx: 70,
@@ -95,6 +98,9 @@ let cfg = {
   glowT,
   underlay,
   ghost = false;
+// An old 3x preference maps to the new fastest setting.
+if (cfg.speed === 3) cfg.speed = 2.5;
+if (!speeds.includes(cfg.speed)) cfg.speed = 1;
 let responseDue = false,
   spec = false,
   video = false,
@@ -467,26 +473,12 @@ function notify(t) {
   clearTimeout(toastT);
   toastT = setTimeout(() => el("toast").classList.remove("on"), 2850);
 }
-// Reduce visual samples without slowing decisions, audio or animation completion.
-const frameDefaults=new WeakMap();
-function sampleFrames(anim){
-  const e=anim.effect;if(!e?.getTiming)return;
-  if(!cfg.eco){if(frameDefaults.has(e)){e.updateTiming({easing:frameDefaults.get(e)});frameDefaults.delete(e)}return}
-  if(frameDefaults.has(e))return;
-  const t=e.getTiming();
-  if(!Number.isFinite(t.duration)||t.duration<40)return;
-  frameDefaults.set(e,t.easing);
-  e.updateTiming({easing:"steps("+Math.max(1,Math.round(t.duration*.03))+",end)"});
-}
-document.addEventListener("animationstart",ev=>{
- if(cfg.eco&&ev.target.getAnimations)for(const a of ev.target.getAnimations())sampleFrames(a);
-},true);
 function syncSpeed43(){
   const button=topbar.querySelector('[data-do="speed"]');
   if(button)button.textContent=cfg.speed+"倍";
 }
 function top() {
-  document.body.classList.toggle("eco59",!!cfg.eco);
+  setPowerSaving(!!cfg.eco);
   const tools =
     (page === "match"
       ? round("log", "对局记录","clock") +
@@ -525,7 +517,8 @@ document.addEventListener("keydown", e=>{
   }
 },true);
 function freezeClocks(){
-  document.querySelectorAll(".seatTime i,.pickClock i").forEach(n=>n.getAnimations().forEach(a=>a.pause()));
+  clearTimeout(clock);
+  document.querySelectorAll(".seatTime i,.pickClock i").forEach(n=>n.getAnimations().forEach(a=>a.cancel()));
 }
 // Decision journals started before 58.1 keep their original rules until the match ends.
 const latestRunes=[...runeText],latestFlash=spellText[2];
@@ -764,8 +757,10 @@ function rules() {
     "guidebook",
   );
 }
-const scenery=[["雾隐峡谷","rift"],["月影悬城","arena-275"],["流萤秘境","arena-cf1"],["落日圣坛","arena-f4a"]];
-function backdrop(i){return "url(art/"+(scenery[i]||scenery[3])[1]+".webp)"}
+const scenery = [["雾隐峡谷","rift"],["暖色竞技场","stage"],["落日圣坛","arena-f4a"]];
+// The former third scene was retired. Keep the old fourth scene as default.
+if (![0,1,2].includes(cfg.scenery)) cfg.scenery = 2;
+function backdrop(i){return "url(art/"+scenery[i][1]+".webp)"}
 function setBackdrop(){world.style.setProperty("--arena-art",backdrop(cfg.scenery))}
 setBackdrop();
 function settings() {
@@ -773,13 +768,13 @@ function settings() {
     heading("设置") +
       '<div class="lobby"><h3>播放速度</h3>' +
       tabs(
-        ["正常速度", "两倍速度", "三倍速度"],
-        ["正常速度","两倍速度","三倍速度"][cfg.speed-1],
+        speedLabels,
+        speedLabels[speeds.indexOf(cfg.speed)],
         "rate",
       ) +
       "<p>仅加快 AI 和动画，保留玩家的思考时间。</p>" +
       '<h3>对局背景</h3><div class="scenery">'+scenery.map(([name],i)=>
-        '<button data-do="scenery:'+i+'" aria-pressed="'+(i===(cfg.scenery||0))+'" style="background-image:'+backdrop(i)+'"><span>'+name+'</span></button>'
+        '<button data-do="scenery:'+i+'" aria-pressed="'+(i===cfg.scenery)+'" style="background-image:'+backdrop(i)+'"><span>'+name+'</span></button>'
       ).join("")+"</div>"+
       [
         ["bgm", "背景音乐"],
@@ -823,7 +818,7 @@ const portraits = [...herb,...book,{id:97},{id:0},{id:1},{id:60}].map((h) => {
   im.src = asset(h.id);
   return im;
 });
-for(const url of [...[0,1,2,10,11,12].map(i=>"./art/duel"+String(i).padStart(2,"0")+".png"),...spells.map((v,i)=>"./art/"+v+(i?".png":".jpg")),asset(2), "./art/"+(scenery[cfg.scenery]||scenery[3])[1]+".webp"]){
+for(const url of [...[0,1,2,10,11,12].map(i=>"./art/duel"+String(i).padStart(2,"0")+".png"),...spells.map((v,i)=>"./art/"+v+(i?".png":".jpg")),asset(2), "./art/"+scenery[cfg.scenery][1]+".webp"]){
  const im=new Image();im.src=url;portraits.push(im);
 }
 async function enterHeroes() {
@@ -972,7 +967,7 @@ function crossScene(duration=950) {
   const veil = document.createElement("div");
   veil.className = "riftVeil";
   world.append(veil);
-  veil.animate(
+  animate(veil, 
     [
       { opacity: 0.96, transform: "scale(1.045)" },
       { opacity: 0, transform: "scale(1)" },
@@ -1301,7 +1296,7 @@ function watchOptions(){
     if(last===key && active===panel && owner===input)return;
     owner=input;active=panel;last=key;
     glow?.cancel();
-    glow=panel.animate([
+    glow=animate(panel, [
       {filter:"none"},
       {offset:.15,filter:"brightness(2) drop-shadow(0 0 15px #65f2ff)"},
       {offset:.41,filter:"brightness(1.1) drop-shadow(0 0 3px #71e9ff)"},
@@ -1315,7 +1310,8 @@ function watchOptions(){
 function arena() {
   const curtain=world.querySelector(".draftCurtain");
   if(curtain){
-    curtain.animate([{opacity:1},{opacity:0}],{duration:740,delay:350,fill:"forwards"}).onfinish=()=>curtain.remove();
+    curtain.style.pointerEvents="none";
+    animate(curtain, [{opacity:1},{opacity:0}],{duration:440/cfg.speed,fill:"forwards"}).onfinish=()=>curtain.remove();
   }else crossScene();
   page = "match";
   g.chosenDraw = false;
@@ -1457,7 +1453,7 @@ function settleFan(type, previous, keys) {
       leaf.replaceWith(n);
       if (!changed) return;
       n.getAnimations().forEach((a) => a.cancel());
-      n.animate(
+      animate(n, 
         [
           {
             translate: old.point[0] - x + "px " + (old.point[1] - y) + "px",
@@ -1485,7 +1481,7 @@ function settleFan(type, previous, keys) {
       incoming.confirmed=true;
       sample("confirm41");
     }
-    const arrival=leaf.animate(
+    const arrival=animate(leaf, 
       [
         {
           translate: sx - x + "px " + (sy - y) + "px",
@@ -1515,7 +1511,7 @@ function settleFan(type, previous, keys) {
       const face=document.createElement("span");
       face.className="healFlashFace";face.innerHTML=handHTML("闪");
       leaf.append(face);
-      face.animate([{opacity:1},{opacity:1,offset:.88},{opacity:0}],{duration,delay,fill:"both"}).onfinish=()=>face.remove();
+      animate(face, [{opacity:1},{opacity:1,offset:.88},{opacity:0}],{duration,delay,fill:"both"}).onfinish=()=>face.remove();
     }else if (!origin) {
       const back = document.createElement("span");
       back.className = "pickBack arrivalBack " + type;
@@ -1523,13 +1519,13 @@ function settleFan(type, previous, keys) {
       // Keep the face completely hidden until the gold back reaches edge-on.
       if(steel){
         const front=leaf.querySelector(".held");
-        front?.animate([{rotate:"y -90deg",visibility:"hidden"},{rotate:"y -90deg",visibility:"visible",offset:.52},{rotate:"y 0deg",visibility:"visible"}],
+        animate(front, [{rotate:"y -90deg",visibility:"hidden"},{rotate:"y -90deg",visibility:"visible",offset:.52},{rotate:"y 0deg",visibility:"visible"}],
           {duration:420,delay:delay+170,fill:"backwards"});
-        back.animate([{transform:"perspective(900px) rotateY(0)"},{transform:"perspective(900px) rotateY(90deg)"}],
+        animate(back, [{transform:"perspective(900px) rotateY(0)"},{transform:"perspective(900px) rotateY(90deg)"}],
           {duration:218,delay:delay+170,fill:"both",easing:"ease-in"}).onfinish=()=>back.remove();
         return;
       }
-      back.animate(
+      animate(back, 
         [{ transform: "rotateY(0)" }, { transform: "rotateY(90deg)" }],
         { duration: 210, delay: delay + 295, fill: "both" },
       ).onfinish = () => back.remove();
@@ -1597,7 +1593,7 @@ function refresh(aimOnly = false) {
     isMine()
       ? input.opts.filter((o) => o.target != null)
       : []);
-  el("seats").innerHTML = g.ps
+  const seatsMarkup = g.ps
     .map((p, j) => {
       const [x, y] = spots[j],
         valid = aiming.some((o) => o.target === j),
@@ -1698,7 +1694,12 @@ function refresh(aimOnly = false) {
       );
     })
     .join("");
-  for(const label of el("seats").querySelectorAll('.effectBadge b')){
+  const seats = el("seats");
+  if (seats.lastMarkup !== seatsMarkup || aimOnly || seats.querySelector(".pickedTarget,.answering,.impact25,.graze25")) {
+    seats.innerHTML = seatsMarkup;
+    seats.lastMarkup = seatsMarkup;
+  }
+  for(const label of seats.querySelectorAll('.effectBadge b')){
     if(label.clientWidth && label.scrollWidth>label.clientWidth){
       const size=parseFloat(getComputedStyle(label).fontSize);
       label.style.fontSize=Math.max(9,Math.floor(10*size*(label.clientWidth-1)/label.scrollWidth)/10)+"px";
@@ -1713,7 +1714,8 @@ function refresh(aimOnly = false) {
     Array.from({length:5},(_,i)=>g.ps[(regular+i+1)%5]).find(p=>!p.dead);
   const turnPreview=upcoming && !g.finished
     ? '<div class="next29"><span>下回合</span>'+avatar(upcoming.id)+'<b>'+esc(name(upcoming))+'</b></div>' : "";
-  el("hud").innerHTML = turnPreview +
+  const hud = el("hud");
+  const hudMarkup = turnPreview +
     '<div class="pack" style="--layers:' +
     Math.ceil(g.pile.length / 5) +
     '">' +
@@ -1726,6 +1728,7 @@ function refresh(aimOnly = false) {
     '" data-do="deck">' +
     ((g.attr ? "消耗战" : "神秘牌库") + " · " + g.pile.length + " 张") +
     "</div>";
+  if (hud.lastMarkup !== hudMarkup) hud.innerHTML = hud.lastMarkup = hudMarkup;
   if(counts26.game!==g){counts26=[];counts26.game=g}
   for(const p of g.ps){
     const count=shields(p),old=counts26[p.id]??count;
@@ -1774,6 +1777,17 @@ function refresh(aimOnly = false) {
     finishButton = endAt>=0 ? actButton(me.vessel?"结束出牌":"结束回合",endAt,"gold") : "";
 
   // During aiming keep live card nodes and their in-flight transitions.
+  const palms = el("palms");
+  // Other seats often produce several events without changing the local hand.
+  // Compare both card identities and visible state before doing any layout reads.
+  const passive = !isMine() || input.kind === "fx";
+  const state = passive && !input.transfer && !["inspect","drop","recast"].includes(input.fx)
+    ? [me.hero,me.dead,me.ult,me.hero===89 && luxPoints(g,me),me.cycle,ar,
+       useLimit(me),mystLimit(me),g.active===0 && me.spent,g.attr,me.echoGear,
+       me.hand.length,...me.hand,...me.m] : null;
+  const unchanged = state && palms.lastState?.length === state.length &&
+    state.every((v,i)=>palms.lastState[i] === v);
+  palms.lastState = state;
   if (aimOnly && acting) {
     for (const card of el("palms").querySelectorAll(".held")) {
       const secret = card.closest(".secret");
@@ -1782,7 +1796,7 @@ function refresh(aimOnly = false) {
         : armed.i === Number(card.dataset.op) && armed.pos === steelIndex(card));
       card.classList.toggle("aimed", !!active);
     }
-  } else {
+  } else if (!unchanged) {
   const reply = (test) => (answering() ? input.opts.findIndex(test) : -1);
   const card = (
     s,
@@ -1946,7 +1960,6 @@ function refresh(aimOnly = false) {
       fan(normals, "steel");
   settleFan("steel", oldSteel, me.hand);
   settleFan("secret", oldSecret, me.m);
-  for(const player of g.ps)showSecretGain(player);
 
   if (!magic.length && !me.dead)
     el("palms").insertAdjacentHTML(
@@ -1979,6 +1992,7 @@ function refresh(aimOnly = false) {
       [me.m.indexOf(c)]?.classList.add("live", "playable");
   }
   }
+  if (!aimOnly) for(const player of g.ps)showSecretGain(player);
   refreshTrail();
   if (acting)
     el("notice").innerHTML = armed
@@ -2019,7 +2033,7 @@ function picker(a) {
   if (root.querySelector(".pickStage") && root.current === a) return;
   root.current = a;
   for(const note of world.querySelectorAll("#replayFX .quickNote,#float .quickNote,.manaPopup")){
-    note.animate([{opacity:getComputedStyle(note).opacity},{opacity:0}],{duration:115,fill:"forwards"}).onfinish=()=>note.remove();
+    animate(note, [{opacity:getComputedStyle(note).opacity},{opacity:0}],{duration:115,fill:"forwards"}).onfinish=()=>note.remove();
   }
   const n = a.opts.length,
     cols = n <= 7 ? n : Math.ceil(n / Math.ceil(n / 8)),
@@ -2087,7 +2101,8 @@ function picker(a) {
     a.coinIntro=true;
     const stage=root.firstElementChild;
     stage.classList.add("mint","landing");
-    stage.inert=true;
+    const hint = stage.querySelector(".initialSeat");
+    if(hint)hint.lastChild.textContent="轻触牌面立即翻开";
     stage.querySelectorAll(".flipSpace").forEach((node,i)=>{
       node.style.setProperty("--stagger",(1170+i*68)+"ms");
       node.style.setProperty("--fall",(180+i*78)+"ms");
@@ -2096,14 +2111,21 @@ function picker(a) {
     });
     const last=stage.querySelectorAll(".flipSteel")[n-1];
     const finish=()=>{
-      if(!stage.isConnected || input!==a || !stage.inert)return;
-      stage.inert=false;
+      if(!stage.isConnected || input!==a || !stage.classList.contains("landing"))return;
+      if(hint)hint.lastChild.textContent="请根据您的顺位和战术选择初始手牌";
       stage.classList.remove("landing");
       started=performance.now();
     };
     last.addEventListener("animationend",e=>{if(e.animationName==="mintTurn")finish()});
+    stage.addEventListener("click", e=>{
+      if(!stage.classList.contains("landing") || !e.target.closest(".pickSlot"))return;
+      // Reveal all faces before a tap can commit an unseen card.
+      e.stopPropagation();
+      stage.classList.add("skipMint");
+      finish();
+    },true);
     setTimeout(finish,2400);
-    setTimeout(()=>{if(stage.isConnected && !paused)sample("mint43")},607);
+    setTimeout(()=>{if(stage.isConnected && stage.classList.contains("landing") && !paused)sample("mint43")},607);
   }
   paintPick();
 }
@@ -2149,7 +2171,7 @@ function pickAction(key, i) {
   if (stage.classList.contains("peekMode")) return;
   if (key === "pickCard") {
     const flip=stage.querySelectorAll(".pickSlot")[i]?.querySelector(".flipSteel");
-    if(flip)for(const anim of flip.getAnimations())if(anim.playState==="running")anim.finish();
+    if(flip)for(const anim of flip.getAnimations())if(anim.playState!=="finished" && Number.isFinite(anim.effect.getComputedTiming().endTime))anim.finish();
     if (picked.includes(i)) picked = picked.filter((j) => j !== i);
     else {
       if (picked.length >= (input.max ?? 1)) picked.shift();
@@ -2163,13 +2185,13 @@ function pickAction(key, i) {
   if(input.who===0 && (input.royalPick || input.title.startsWith("宝藏发掘")))sample("confirm41");
   const a = input,
     choice = a.min != null ? [...picked] : picked[0];
-  clearInterval(clock);
+  clearTimeout(clock);
 
   const draw = a.kind === "draw",
     gain =
       a.kind === "secretsMulti" ||
       (a.kind === "secrets" && /宝藏发掘|密钥/.test(a.title)),
-    duration = draw || gain ? 0 : 180;
+    duration = draw || gain ? 0 : 90/cfg.speed;
   if (draw || gain) {
     if(!a.royalPick)sound("draw");
     for (const id of picked) {
@@ -2190,7 +2212,7 @@ function pickAction(key, i) {
     tail.classList.add("pickTail");
     tail.inert=true;
     world.append(tail);
-    tail.animate([{opacity:1},{opacity:0}],{duration:280,fill:"both"}).onfinish=()=>tail.remove();
+    animate(tail, [{opacity:1},{opacity:0}],{duration:280,fill:"both"}).onfinish=()=>tail.remove();
   }
   if (!duration) {
     if (draw) g.chosenDraw = true;
@@ -2431,7 +2453,7 @@ function promptBox(a) {
   }
   if (a.guardGear) {
     el("notice").innerHTML =
-      '<span ' +
+      '<span>护卫 · 摸到</span><span ' +
       tagCard(a.guardGear) +
       ">" +
       rich(M[a.guardGear.id].n) +
@@ -2597,7 +2619,7 @@ function stop() {
   world.querySelector(".draftCurtain")?.remove();
   document.getElementById("noteMenu")?.remove();
   clearTimeout(autoT);
-  clearInterval(clock);
+  clearTimeout(clock);
   clearTimeout(glowT);
   seq++;
   flushVisuals();
@@ -2606,6 +2628,7 @@ function stop() {
   clearTimeout(dockTimer);
   el("signs42")?.remove();
   el("skillDock39")?.remove();
+  el("judgmentInfo")?.remove();
   world.querySelectorAll(".instantHeal39,.barrelFlight,.secretGain50").forEach(node=>node.remove());
   floating.innerHTML = "";
   tip.innerHTML = "";
@@ -2614,7 +2637,7 @@ function stop() {
 function storeGame() {
   if (g && !g.finished && journal)
     set(g.ranked?"rankSave54":"game25", {
-      seed: g.seed,v581:!!g.v581,v582:!!g.v582,v59:!!g.v59,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
+      seed: g.seed,v581:!!g.v581,v582:!!g.v582,v59:!!g.v59,v591:!!g.v591,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
       level: g.level,
       upgradeAt: g.upgradeAt,
       bladeAt: g.bladeAt,
@@ -2664,6 +2687,7 @@ function loadGame(saved, remaining = null, ranked = !!saved?.ranked) {
     !!(saved?.rev27??saved?.decisions?.length),
     saved ? saved.oldDeck33??true : false,
   );
+  g.v591=saved?!!saved.v591:true;
   g.v59=saved?!!saved.v59:true;g.ranked=ranked;g.v581=saved?!!saved.v581:true;g.v582=saved?!!saved.v582:true;matchText581(g.v581,g.v59);
   if(g.v581&&!g.v582){runeText[1]="起手 5 张，手牌库共 7 张";runeText[2]="开局摸 1 张神秘牌，每回合可用 4 张";}
   g.rev58=saved?.rev58??saved?.decisions?.length??0;g.old58=g.rev58>0;
@@ -2814,7 +2838,7 @@ function rememberXin53(c){
 function next(d) {
   if (paused || !input) return;
   stopTicks();
-  clearInterval(clock);
+  clearTimeout(clock);
   clearTimeout(autoT);
   if(page==="draft" && input.kind==="draw" && input.who===0 && !world.querySelector(".draftCurtain")){
     const curtain=document.createElement("div"), pending=input;
@@ -2824,7 +2848,7 @@ function next(d) {
     setTimeout(()=>{
       if(input!==pending || paused || !curtain.isConnected){curtain.remove();return}
       next(d);
-    },330);
+    },Math.round(200/cfg.speed));
     return;
   }
   if(page==="match" && input.kind!=="fx" && input.who===0){
@@ -2934,13 +2958,16 @@ function dispatch(n) {
     if(input.kind==="rps"||input.fx==="roll"){
       clearArrows();
       world.classList.add("judging");
+      showJudgment(input);
       if(input.kind==="rps"&&!input.secondRoll){
         el("signs42")?.remove();
         if(input.who!==0 && input.opponent!==0)signChoices42(input,true);
       }
-    }else if(!input.title?.includes("先驱") && !input.text?.includes("先驱") && input.fx!=="judgeWin" && input.fx!=="drop"){
+    }else if(!input.title?.startsWith("先驱") && !input.text?.startsWith("先驱") && input.fx!=="judgeWin" &&
+      !(input.fx==="drop" && previous?.title?.startsWith("先驱"))){
       if(world.classList.contains("judging"))el("skillDock39")?.replaceChildren();
       el("signs42")?.remove();
+      el("judgmentInfo")?.remove();
       world.classList.remove("judging");
     }else if(input.title?.includes("先驱")||input.fx==="drop")el("signs42")?.remove();
   }
@@ -2961,20 +2988,6 @@ function dispatch(n) {
   )
     arena();
   if (page === "match") {
-    // Hold the previous health strip until its impact can be presented.
-    const queuedHeal=input.fx==="heal" && (visuals.length || input.who!==0 || input.skillName==="橘子疗法" || pinned || g.active!==0 || input.angel);
-    if(busyVisual && (input.barrelNo || pinned && queuedHeal || ["revive","death"].includes(input.fx))){
-      input.awaitPresentation=true;
-      resumeTask();
-      return;
-    }
-    const localPick = input.who===0 && (input.kind!=="fx" || isCardPick(input) || (input.fx==="draw" && (input.purchase || input.chosen)));
-    if(busyVisual && !localPick && (input.ward || input.title?.startsWith("低语") || ["draw","secrets","secretsMulti"].includes(input.kind) ||
-       ["draw","refill","deal","trap"].includes(input.fx))){
-      input.awaitPresentation=true;
-      resumeTask();
-      return;
-    }
     refresh();
     if (me.dead && !spec && !(g.ranked&&result(g.ps))) {
       spec = true;
@@ -2988,7 +3001,6 @@ function dispatch(n) {
       return;
     }
   }
-  if (input.kind !== "fx") storeGame();
   resumeTask();
 }
 function turnLabel(a) {
@@ -3019,35 +3031,41 @@ function seatClocks(duration = 0) {
   }).join("");
   root.classList.toggle("rpsTime",a.kind==="rps"||world.classList.contains("judging"));
   root.classList.remove("urgent");
-  if(duration) root.querySelectorAll("i").forEach(n=>n.animate(
+  if(duration) root.querySelectorAll("i").forEach(n=>animate(n, 
     [{transform:"scaleX(1)"},{transform:"scaleX(0)"}],{duration,fill:"forwards"}));
 }
+function syncPowerClocks(){
+  for(const bar of document.querySelectorAll(".seatTime i,.pickClock i")){
+    if (waiting) {
+      bar.getAnimations().forEach(a=>a.cancel());
+      bar.style.removeProperty("transform");
+    }
+  }
+}
 function runClock(bar,left,total){
-  bar.animate([{transform:"scaleX("+Math.min(1,Math.max(0,left/total))+")"},{transform:"scaleX(0)"}],{duration:Math.max(0,left*1000),fill:"both"});
+  if(cfg.eco){
+    bar.style.transform="scaleX("+Math.min(1,Math.max(0,left/total))+")";
+    return;
+  }
+  if(bar.getAnimations().length)return;
+  animate(bar, [{transform:"scaleX("+Math.min(1,Math.max(0,left/total))+")"},{transform:"scaleX(0)"}],{duration:Math.max(0,left*1000),fill:"both"});
 }
 function updateClocks(left,total){
   const root=el("seatTimers");
   if(!root)return;
   root.classList.toggle("urgent",left<=3);
   for(const row of root.children){
-    if(!row.firstElementChild.getAnimations().length) runClock(row.firstElementChild,left,total);
+    runClock(row.firstElementChild,left,total);
     const time = Math.max(0,Math.ceil(left))+"s";
     if(row.lastElementChild.textContent!==time) row.lastElementChild.textContent=time;
   }
 }
 function resumeTask() {
   if (!input || !g || page === "finish") return;
-  clearInterval(clock);
+  clearTimeout(clock);
   clearTimeout(autoT);
   let a = input,
     p = g.ps[a.who];
-  if(a.awaitPresentation){
-    if(busyVisual){waitForVisual();return}
-    delete a.awaitPresentation;
-    started=performance.now();
-    refresh();
-    if(a.kind!=="fx")storeGame();
-  }
   if (a.kind === "fx") {
     if(a.hero===103 && a.skillName==="枪火谈判" && a.fx==="ability" && !a.text.includes("引爆"))voiceEvent(a);
     if((a.royalPick || a.title?.startsWith("宝藏发掘")) && a.who===0){
@@ -3059,7 +3077,6 @@ function resumeTask() {
       return;
     }
     if(a.fx==="armorGuard"){
-      if(busyVisual){waitForVisual();return}
       rememberPlay(a);
       const slot=el("seats").children[a.who]?.querySelector(".eqlist .eq:last-child");
       if(slot){
@@ -3071,23 +3088,20 @@ function resumeTask() {
         world.append(pulse);
         setTimeout(()=>pulse.remove(),1200);
       }
-      auto(440,()=>next());return;
+      auto(100/cfg.speed,()=>next());return;
     }
     if(a.fx==="dry"){
-      if(busyVisual){waitForVisual();return}
       rememberPlay(a);
       floating.innerHTML='<div class="dry27">'+avatar(a.who)+'<strong>低语 · 无合法目标</strong><span>本次未开枪，枪序不变</span></div>';
-      auto(2600,()=>next());return;
+      auto(1150/cfg.speed,()=>next());return;
     }
     if(a.fx==="wardWait"){
-      if(busyVisual){waitForVisual();return}
-      const span=(850+Math.random()*1750)/cfg.speed;
+      const span=(380+Math.random()*460)/cfg.speed;
       seatClocks(5000);
       auto(span,()=>next());return;
     }
     if(a.converting){voiceEvent(a);auto(0,()=>next());return}
     if(a.fx==="judgeWin"){voiceEvent(a);auto(0,()=>next());return}
-    if(["bounty","death"].includes(a.fx)&&busyVisual){waitForVisual();return}
     if(a.fx==="coin"&&!a.purchasePlayed){a.purchasePlayed=true;purchaseSound()}
     if (a.resolved) {
       rememberPlay(a);
@@ -3105,6 +3119,7 @@ function resumeTask() {
       return;
     }
     if (a.fx === "draw" && a.why === "护卫" && !a.ordinary) {
+      rememberPlay(a);
       auto(0, () => next());
       return;
     }
@@ -3137,24 +3152,6 @@ function resumeTask() {
       return;
     }
     if (page === "match") {
-      if (
-        busyVisual &&
-        ((a.hero===96&&a.strikeNo) || a.barrel || a.skillName==="橘子疗法" || a.fx==="curtainCall" || a.pin ||
-          pinned ||
-          ["rescueGold", "revive", "recast", "refill", "drop"].includes(a.fx) ||
-          g.ps[a.who]?.singing ||
-          ["inspect", "mana"].includes(a.fx) ||
-          a.fx === "plant" ||
-          a.fx === "deal" ||
-          a.transfer ||
-          a.fx === "endTurn" ||
-          a.fx === "turn" ||
-          a.fx === "start" ||
-          (a.who !== 0 && !["hit","absorb","heal","equip"].includes(a.fx)))
-      ) {
-        waitForVisual();
-        return;
-      }
       effect(a);
     } else auto(40, () => next());
     return;
@@ -3177,23 +3174,12 @@ function resumeTask() {
       auto(0,()=>next(a.def));
       return;
     }
-    let o = a.opts[a.def],
-      wait =
-        2.05 *
-        (a.kind === "hero"
-          ? 730
-          : a.kind === "action"
-            ? o?.action === "end"
-              ? 930
-              : o?.action === "cast"
-                ? 2050 + (a.opts.length % 5) * 170
-                : 1110 + (a.opts.length % 4) * 145
-            : a.kind === "respond"
-              ? 780
-              : 550);
-    const botDelay = .68*(a.ward?(850+Math.random()*1750)/cfg.speed:a.requested
-      ? (950 + Math.random() * 650) / cfg.speed
-      : wait / cfg.speed);
+    // A target choice belongs to the preceding action. Don't charge a second think time.
+    const action = a.opts[a.def]?.action;
+    const thinkTime = a.kind === "action" ? (action === "end" ? 440 : 880) :
+      a.kind === "hero" ? 1020 : a.ward ? 430+Math.random()*340 :
+      a.kind === "respond" ? 410 : a.kind === "rps" ? 640 : 180;
+    const botDelay = thinkTime / cfg.speed;
     if (page === "match") {
       seatClocks(a.ward?5000:botDelay);
       el("targetLine").innerHTML = "";
@@ -3229,28 +3215,26 @@ function resumeTask() {
   resumeLimit = null;
   let ticking27=false;
   const tick = () => {
-    if (paused || el("prompt")?.querySelector(".landing")) return;
+    if (paused || a!==input || el("prompt")?.querySelector(".landing")) return;
     let left = limit - (performance.now() - started) / 1000;
-    if (el("timer") && !el("prompt")?.querySelector(".pickStage"))
-      el("timer").innerHTML =
-        '<div class="timebar ' +
-        (left < 3 ? "urgent" : "") +
-        '"><div style="width:' +
-        Math.min(
-          100,
-          Math.max(0, (left / (a.kind === "action" ? 20 : limit)) * 100),
-        ) +
-        '%"></div><b>' +
-        I("clock") +
-        Math.max(0, Math.ceil(left)) +
-        "</b></div>";
+    const timerRoot = el("timer");
+    if (timerRoot && !el("prompt")?.querySelector(".pickStage")) {
+      if (!timerRoot.firstElementChild)
+        timerRoot.innerHTML = '<div class="timebar"><div></div><b>'+I("clock")+'<span></span></b></div>';
+      const bar = timerRoot.firstElementChild;
+      bar.classList.toggle("urgent",left<3);
+      bar.firstElementChild.style.width = Math.min(100, Math.max(0, left/(a.kind==="action"?20:limit)*100))+"%";
+      const label = bar.querySelector("b span");
+      const seconds = String(Math.max(0, Math.ceil(left)));
+      if (label.textContent !== seconds) label.textContent = seconds;
+    }
     const pickClock=el("prompt")?.querySelector(".pickClock");
     if(pickClock){
       const bar=pickClock.firstElementChild;
-      if(bar.getAnimations().some(a=>a.playState==="paused"))bar.getAnimations().forEach(a=>a.cancel());
-      if(!bar.getAnimations().length)runClock(bar,left,limit);
+      runClock(bar,left,limit);
       pickClock.classList.toggle("lastTicks",left<=3);
-      pickClock.lastElementChild.textContent=Math.max(0,Math.ceil(left))+"s";
+      const seconds = Math.max(0,Math.ceil(left))+"s";
+      if (pickClock.lastElementChild.textContent !== seconds) pickClock.lastElementChild.textContent=seconds;
     }
     if(page==="match") updateClocks(left,a.kind==="action"?20:limit);
     if(!ticking27&&left<=5&&left>0){
@@ -3269,8 +3253,14 @@ function resumeTask() {
       } else next(a.auto);
     }
   };
-  clock = setInterval(tick, cfg.eco && !a.race ? 250 : 100);
-  tick();
+  const runTick = () => {
+    if (a !== input || paused || !waiting) return;
+    tick();
+    if (a !== input || paused || !waiting) return;
+    const remaining = Math.min(limit*1000, a.race || Infinity) - (performance.now()-started);
+    clock = setTimeout(runTick,Math.max(12, Math.min(cfg.eco?250:100,remaining)));
+  };
+  runTick();
 }
 let trail = [];
 
@@ -3320,6 +3310,8 @@ function summary(a) {
     );
   if(a.fx==="absorb")return avatar(a.target)+" 护盾抵挡 "+a.num+" 点伤害";
   if (a.fx === "hit") return damageText(a);
+  if (a.fx === "draw" && a.why === "护卫")
+    return avatar(a.who)+" 护卫 · 摸 "+a.qty+" 张"+(a.ordinary?"手牌":"神秘牌");
   if (a.fx === "soul")
     return (
       avatar(a.who) +
@@ -3435,7 +3427,7 @@ function fadeReply(node){
   node.classList.remove("responseCard");
   world.append(node);
   node.style.cssText="position:absolute;pointer-events:none;animation:none;transition:none;z-index:8;left:"+x+"px;top:"+y+"px;width:"+w/.68+"px;height:"+h/.68+"px;margin:0;translate:-50% -50%";
-  node.animate([{transform:"scale(.68)",opacity:1},{transform:"translate(-32px,-16px) scale(.51)",opacity:0}],{duration:380,easing:"ease-out",fill:"both"}).onfinish=()=>node.remove();
+  animate(node, [{transform:"scale(.68)",opacity:1},{transform:"translate(-32px,-16px) scale(.51)",opacity:0}],{duration:380,easing:"ease-out",fill:"both"}).onfinish=()=>node.remove();
 }
 function ignite41(a){
   const [x,y]=a.blastOrigin||spots[a.target];
@@ -3444,10 +3436,10 @@ function ignite41(a){
   burst.style.cssText="left:"+x+"px;top:"+y+"px";
   burst.innerHTML='<b>火药桶</b><i></i>';
   world.append(burst);
-  for(let i=0;i<22;i++){
+  for(let i=0;i<(cfg.eco?8:22);i++){
     const spark=document.createElement("em"),angle=i*2.4,r=42+i%6*13;
     burst.append(spark);
-    spark.animate([{opacity:1,transform:"scale(1)"},{opacity:0,transform:"translate("+Math.cos(angle)*r+"px,"+(Math.sin(angle)*r+20)+"px) rotate("+i*71+"deg) scale(.3)"}],{duration:480+i*13,easing:"ease-out",fill:"both"});
+    animate(spark, [{opacity:1,transform:"scale(1)"},{opacity:0,transform:"translate("+Math.cos(angle)*r+"px,"+(Math.sin(angle)*r+20)+"px) rotate("+i*71+"deg) scale(.3)"}],{duration:480+i*13,easing:"ease-out",fill:"both"});
   }
   setTimeout(()=>burst.remove(),850);
 }
@@ -3455,9 +3447,9 @@ function flyXin53(node,a,end,duration){
   const [x,y,w,angle]=a.xinStart;
   const start="translate("+(x-800)+"px,"+(y-450)+"px) rotate("+angle+"deg) scale("+w/node.offsetWidth+")";
   node.style.setProperty("animation","none","important");
-  node.animate([{transform:start},{transform:end}],{duration,easing:"cubic-bezier(.22,.62,.24,1)"});
-  node.querySelector(".mini")?.animate([{filter:"brightness(1)"},{filter:"brightness(.47)"}],{duration:duration*.45});
-  node.querySelector(".over26")?.animate([{opacity:0},{opacity:1}],{duration:duration*.45,fill:"backwards"});
+  animate(node, [{transform:start},{transform:end}],{duration,easing:"cubic-bezier(.22,.62,.24,1)"});
+  animate(node.querySelector(".mini"), [{filter:"brightness(1)"},{filter:"brightness(.47)"}],{duration:duration*.45});
+  animate(node.querySelector(".over26"), [{opacity:0},{opacity:1}],{duration:duration*.45,fill:"backwards"});
   sound("moveCard");
 }
 function updateGround() {
@@ -3479,9 +3471,9 @@ function updateGround() {
     owner,
     a.card || a.as || a.fromSecret ? "secret" : "hand",
   );
-  b.style.setProperty("--travel", cfg.speed === 1 ? "960ms" : cfg.speed===3?"320ms":"710ms");
+  b.style.setProperty("--travel", (960 / cfg.speed) + "ms");
   const source = el("seats")?.children[owner];
-  if(!returning)source?.animate(
+  if(!returning)animate(source, 
     [
       { filter: "brightness(1)" },
       { filter: "brightness(1.8) drop-shadow(0 0 16px #ffce62)", offset: 0.2 },
@@ -3511,12 +3503,12 @@ function updateGround() {
     '<span class="playedBy">' +
     summary(a) +
     "</span>";
-  if(a.xinStart&&!returning)flyXin53(b.querySelector(".ago0"),a,"none",cfg.speed===1?780:560);
+  if(a.xinStart&&!returning)flyXin53(b.querySelector(".ago0"),a,"none",780 / cfg.speed);
   if(returning){
     [...b.querySelectorAll(".played")].forEach((node,i)=>{
       node.style.setProperty("animation","none","important");
       const end=getComputedStyle(node);
-      node.animate([
+      animate(node, [
         {transform:previous[i]||"translateX(330px) scale(.55)",opacity:previous[i]?1:0,filter:"brightness(.68)"},
         {transform:end.transform,opacity:1,filter:end.filter}
       ],{duration:460,easing:"cubic-bezier(.2,.7,.24,1)"});
@@ -3554,11 +3546,11 @@ function renderReplies(b) {
       );
       if(c.xinStart){
         node.style.transform=end;
-        flyXin53(node,c,end,cfg.speed===1?760:490);
+        flyXin53(node,c,end,760 / cfg.speed);
         return;
       }
       sound("moveCard");
-      node.animate(
+      animate(node, 
         [
           {
             transform:
@@ -3568,7 +3560,7 @@ function renderReplies(b) {
           { transform: end, filter: "brightness(1)" },
         ],
         {
-          duration: cfg.speed === 1 ? 760 : 490,
+          duration: 760 / cfg.speed,
           easing: "cubic-bezier(.25,.05,.18,1)",
         },
       );
@@ -3791,7 +3783,7 @@ function chooseSecret(k) {
   if (!barrel && me.spent >= useLimit(me)) {
     const meter = el("palms").querySelector(".secretMeter");
     meter.getAnimations().forEach(a=>a.cancel());
-    meter.animate([0,1,0,1,0].map(v=>({
+    animate(meter, [0,1,0,1,0].map(v=>({
       backgroundColor:"rgba(150,14,20,"+(v*.93)+")",
       boxShadow:"0 0 16px rgba(255,45,28,"+v+")",
       filter:"brightness("+(1+v*.55)+")"
@@ -3928,7 +3920,7 @@ function logRow(a) {
     text =
       avatar(source.who) +
       " 发动 " +
-      esc(source.skillName) +
+      esc(source.skillName) + (source.guardText ? " · "+esc(source.guardText) : "") +
       (source.recipients?.length
         ? " → " + source.recipients.map(avatar).join("")
         : "");
@@ -3957,7 +3949,7 @@ function refreshTrail() {
   trailClock = setTimeout(() => {
     trailClock = null;
     refreshTrail();
-  }, 520);
+  }, Math.min(320, 400/cfg.speed, 650/Math.max(1,trailQueue.length)));
 }
 function rememberPlay(a) {
   if(a?.fx==="judgeWin"||a?.fx==="wardWait") return;
@@ -3997,22 +3989,45 @@ function rememberPlay(a) {
 
   refreshTrail();
 }
-let visuals = [],
-  busyVisual = false,
-  visualClock, deferredInput;
-function waitForVisual() {
-  deferredInput = input;
-}
+// Effects share a non-interactive layer. Each expires independently.
+const visuals = new Map();
 function flushVisuals() {
-  deferredInput = null;
-  clearTimeout(visualClock);
-  visuals = [];
-  busyVisual = false;
+  for (const timer of visuals.values()) clearTimeout(timer);
+  visuals.clear();
   el("replayFX")?.remove();
 }
-function enqueueVisual(a, html, ms) {
-  visuals.push({ a, html, ms });
-  playVisual();
+function removeVisual(box) {
+  clearTimeout(visuals.get(box));
+  visuals.delete(box);
+  box.remove();
+}
+function showVisual(a,html,ms) {
+  let layer = el("replayFX");
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.id = "replayFX";
+    world.append(layer);
+  }
+  const box = document.createElement("div");
+  box.className = "effectLayer";
+  if (a.fx==="bounty") box.style.setProperty("--rate",cfg.speed);
+  box.innerHTML = html;
+  if (world.querySelector(".pickStage,.ask,#layer.on") || world.classList.contains("judging"))
+    box.querySelector(".replayArrow")?.remove();
+  // Only replace competing captions. Hits and flights on other seats continue.
+  for (const selector of [".skillFlash", ".damageNote", ".quickNote", ".replayArrow", ".answerFX", ".turnCenter", ".recastStage"]) {
+    if (box.querySelector(selector)) layer.querySelectorAll(selector).forEach(node=>node.remove());
+  }
+  if (world.querySelector(".pickStage")) box.querySelector(".quickNote")?.remove();
+  dockSkill(box.querySelector(".skillFlash")?.outerHTML || "");
+  if (visuals.size >= 6) removeVisual(visuals.keys().next().value);
+  layer.append(box);
+  rememberPlay(a);
+  forgePulse(a);
+  if (a.fx !== "coin") sound(playCue(a));
+  voiceEvent(a);
+  visuals.set(box,setTimeout(()=>removeVisual(box),ms));
+  return box;
 }
 function forgePulse(a){
   if(a.forgePlayed || !(a.enhance || a.gainAtk || a.gainRange))return;
@@ -4030,38 +4045,13 @@ function forgePulse(a){
   tag.style.left=Math.max(130,Math.min(1470,x))+"px";
   world.append(tag);
   tag.onanimationend=()=>tag.remove();
-  slot.animate([{filter:"brightness(1)"},{filter:"brightness(2.2) drop-shadow(0 0 10px #ffca50)",scale:1.13,offset:.22},{filter:"brightness(1)",scale:1}],{duration:950});
+  animate(slot, [{filter:"brightness(1)"},{filter:"brightness(2.2) drop-shadow(0 0 10px #ffca50)",scale:1.13,offset:.22},{filter:"brightness(1)",scale:1}],{duration:950});
 }
 function playCue(a){
  if(["blast","revive","rescueGold"].includes(a.fx))return "silent26";
  if(a.fx==="equip")return a.acquired?"equip":"silent26";
  if(a.fx==="card"&&!a.barrel&&["武器","防具"].includes(M[a.card?.id]?.type))return "equip";
  return a.hand==="杀"?"slash":a.fx==="refill"?"draw":a.fx;
-}
-function playVisual() {
-  if (busyVisual || !visuals.length) return;
-  const { a, html, ms } = visuals.shift();
-  busyVisual = true;
-  const box = document.createElement("div");
-  box.id = "replayFX";
-  box.innerHTML = html;
-  if(world.querySelector(".pickStage"))box.querySelector(".quickNote")?.remove();
-  if(world.matches(".judging,:has(.pickStage,.ask,#layer.on)"))box.querySelector(".replayArrow")?.remove();
-  dockSkill(box.querySelector(".skillFlash")?.outerHTML||"");
-  world.append(box);
-  rememberPlay(a);
-  forgePulse(a);
-  if(a.fx!=="coin")sound(playCue(a));
-  voiceEvent(a);
-  visualClock = setTimeout(() => {
-    box.remove();
-    busyVisual = false;
-    playVisual();
-    if (!busyVisual && deferredInput === input && !paused) {
-      deferredInput = null;
-      resumeTask();
-    }
-  }, ms);
 }
 function damageText(a) {
   const source =
@@ -4112,7 +4102,7 @@ function abilityPanel(a) {
           : title === "巨神之力"
             ? "首次摸牌，选择补满一种牌"
             : title === "护卫"
-              ? "成为杀的目标，先摸一张神秘牌"
+              ? (a.guardText || "成为杀的目标，先摸一张神秘牌")
               : title === "点燃"
                 ? "禁止回血，回合结束受到 1 点伤害"
                 : title === "契约"
@@ -4190,7 +4180,7 @@ const barrelFlights42=new Map();
 function landBarrel42(tag,{start,duration}){
  const elapsed=performance.now()-start;
  if(elapsed>=duration)return;
- tag.animate([{opacity:0,scale:".65"},{opacity:0,scale:".65",offset:.65},{opacity:1,scale:"1.18",filter:"brightness(2)",offset:.84},{opacity:1,scale:"1"}],{duration,delay:-elapsed});
+ animate(tag, [{opacity:0,scale:".65"},{opacity:0,scale:".65",offset:.65},{opacity:1,scale:"1.18",filter:"brightness(2)",offset:.84},{opacity:1,scale:"1"}],{duration,delay:-elapsed});
 }
 function flyBarrel(a){
  const card=el("ground")?.querySelector(".ago0:has(.barrelLabel)"),tag=el("seats")?.children[a.target]?.querySelector('[aria-label^="火药桶"]');
@@ -4203,9 +4193,9 @@ function flyBarrel(a){
  ghost.style.cssText="left:"+x+"px;top:"+y+"px;width:"+w+"px;height:"+card.offsetHeight+"px";
  world.append(ghost);
  card.style.visibility="hidden";
- const duration=490/(cfg.speed===3?3:Math.sqrt(cfg.speed));
+ const duration=490 / cfg.speed;
  sound("moveCard");
- ghost.animate([{translate:"-50% -50%"},{translate:"calc(-50% + "+(tx-x)*.52+"px) calc(-50% + "+((ty-y)*.52-85)+"px)",scale:".75",offset:.48},{translate:"calc(-50% + "+(tx-x)+"px) calc(-50% + "+(ty-y)+"px)",scale:".18"}],{duration,easing:"cubic-bezier(.32,.04,.22,1)",fill:"both"}).onfinish=()=>ghost.remove();
+ animate(ghost, [{translate:"-50% -50%"},{translate:"calc(-50% + "+(tx-x)*.52+"px) calc(-50% + "+((ty-y)*.52-85)+"px)",scale:".75",offset:.48},{translate:"calc(-50% + "+(tx-x)+"px) calc(-50% + "+(ty-y)+"px)",scale:".18"}],{duration,easing:"cubic-bezier(.32,.04,.22,1)",fill:"both"}).onfinish=()=>ghost.remove();
  const flight={start:performance.now(),duration:duration+110};
  barrelFlights42.set(a.target,flight);
  landBarrel42(tag,flight);
@@ -4215,6 +4205,7 @@ function flyBarrel(a){
 }
 function effect(a) {
   const { fx, who, target } = a;
+  if (a.presented) { auto(0,()=>next());return; }
   configureCue(a);
   let ms =
     {
@@ -4237,44 +4228,12 @@ function effect(a) {
       hit: 980,
     }[fx] || 620;
   const panel = abilityPanel(a);
-  const overlap = !a.locked && !a.pin && !pinned && !a.barrelNo && !a.barrel &&
-    !a.transfer && !a.wardRoot && !a.hireTargets && !a.angel && !g.ps[who]?.singing &&
-    (["hit","absorb","heal","equip"].includes(fx) || a.spellId === 0 || a.spellId === 1 ||
-      (fx === "ability" && ["光束","风暴","热诚","谢幕"].includes(a.skillName)));
-  const quick = overlap || !a.barrelNo && !a.locked && !a.wardRoot && a.spellId==null && !(a.hero===96&&a.strikeNo) && !a.barrel && a.skillName!=="橘子疗法" && !["mark","bounty","absorb","hit","death","curtainCall"].includes(fx) &&
-    !a.hireTargets && !["inspect", "mana"].includes(fx) &&
-    !a.pin &&
-    !pinned &&
-    ![
-      "deal",
-      "plant",
-      "trap",
-      "recast",
-      "refill",
-      "rescueGold",
-      "revive",
-      "drop",
-    ].includes(fx) &&
-    !a.transfer &&
-    !g.ps[who]?.singing &&
-    !(a.fx === "ability" && a.skillName === "安魂曲") &&
-    !a.angel &&
-    fx !== "soul" &&
-    g.active === 0 &&
-    (g.stage.includes("出牌") || (fx==="draw" && g.stage==="摸牌")) &&
-    !me.dead &&
-    ![
-      "roll",
-      "request",
-      "pass",
-      "dying",
-      "death",
-      "turn",
-      "start",
-      "endTurn",
-    ].includes(fx) &&
-    who === 0;
-  if(!quick || fx==="heal")dockSkill(panel);
+  // The generator still stops at every decision. Only presentation runs concurrently.
+  const quick = !a.transfer && !a.hireTargets && !a.barrel && !a.barrelNo &&
+    !a.angel && !g.ps[who]?.singing && a.skillName !== "安魂曲" &&
+    ["hit","absorb","heal","equip","ability","slash","block","pass","card","counter",
+     "coin","mana","draw","deal","refill","turn","endTurn","curtainCall","recast","drop","bounty"].includes(fx);
+  if(!quick)dockSkill(panel);
   if (panel) ms = a.skillName ? 3250 : 2450;
   if (fx === "pass" && a.why === "结束出牌") {
     if (g.extra) rememberPlay(a);
@@ -4284,40 +4243,25 @@ function effect(a) {
   if (turnLabel(a)) ms = 2200;
   if(fx==="turn"&&who===0&&!a.alerted&&turnLabel(a)==="回合开始"){a.alerted=true;sample("attention27")}
   if (fx === "hit") ms = 2250;
-  if(fx==="mark"){flyBarrel(a);rememberPlay(a);auto(who===0?0:520,()=>next());return}
+  if(fx==="mark"){flyBarrel(a);rememberPlay(a);auto(who===0?0:520/cfg.speed,()=>next());return}
   if(fx==="bounty")ms=2900+95*a.qty;
   if(fx==="absorb")ms=1650;
   if (a.transfer || fx === "deal") ms = (a.transfer ? 2150 : 980) + 85 * a.qty;
-  const refTime=ms;
-  ms = Math.max(ms / cfg.speed, fx === "roll" ? 2300 : a.card ? 2070 : 0);
-  if (fx === "recast" || fx === "drop")
-    ms = Math.max(2200, (2500 + 250 * a.qty) / cfg.speed);
-  if (fx === "plant" || fx === "trap") ms = Math.max(2200, 2800 / cfg.speed);
-  if (fx === "roll")
-    ms =
-      a.target != null
-        ? cfg.speed === 1
-          ? 2950
-          : 2330
-        : Math.max(4200, 5500 / cfg.speed);
-  if (fx === "deal") ms = Math.max(ms, 1700);
-  if(a.spellId!=null)ms=Math.max(ms,a.spellId===3?2550:1900);
-  if (fx === "refill") ms = Math.max(780, 1100 / cfg.speed);
-  if (fx === "rescueGold") ms = Math.max(2650, 3350 / cfg.speed);
-  if (fx === "revive") ms = Math.max(1450, 1850 / cfg.speed);
-  if (!quick && !["request", "roll", "deal", "refill", "coin"].includes(fx))
-    ms = Math.max(ms, 1800);
-  if(panel && a.skillName && a.spellId==null) ms=Math.max(ms,2550);
-  if(a.hireTargets)ms=Math.max(2900,ms);
-  if (fx === "inspect") ms = cfg.speed === 1 ? 3450 : 2650;
-  if (a.ordinary && !a.transfer && who !== 0)
-    ms = Math.max(ms, 950 + 68 * a.qty);
-  if(who!==0 && fx==="deal")ms=Math.max(1020,1130/cfg.speed)+65*a.qty;
-  if(who!==0 && fx==="draw"&&!a.ordinary&&!a.transfer&&!a.skillName)ms=Math.min(ms,cfg.speed===1?1260:940);
-  if (a.angel) ms = 2600;
-  if (fx === "soul") ms = 1550;
-  if(cfg.speed===3)ms=Math.max(160,Math.round(Math.max(refTime,ms)/3));
-  if(fx==="request"){ms= Math.max(950,1550/cfg.speed);seatClocks(ms);}
+  if (fx === "recast" || fx === "drop") ms = 1350 + 110*a.qty;
+  if (fx === "plant" || fx === "trap") ms = 1650;
+  if (fx === "roll") ms = a.target == null ? 4050 : 2090;
+  if (a.spellId != null) ms = a.spellId === 3 ? 2550 : 1900;
+  if (fx === "refill") ms = 1100;
+  if (fx === "rescueGold") ms = 2350;
+  if (fx === "revive") ms = 1500;
+  if (a.hireTargets) ms = 2000;
+  if (fx === "inspect") ms = 2950;
+  if (a.ordinary && !a.transfer && who !== 0) ms = Math.max(ms, 950 + 68 * a.qty);
+  if (who!==0 && fx==="draw" && !a.ordinary && !a.transfer && !a.skillName) ms=1120;
+  if (a.angel) ms = 2200;
+  if (fx === "soul") ms = 1200;
+  ms = Math.max(160, Math.round(ms/cfg.speed));
+  if (fx === "request") seatClocks(ms);
   el("notice").innerHTML =
     a.card ||
     fx === "roll" ||
@@ -4356,7 +4300,7 @@ function effect(a) {
         () => {
           if (a === input && !paused) sound(s);
         },
-        pos * (a.target != null ? (cfg.speed===1?1480:1160) : ms),
+        pos * (a.target != null ? (1480 / cfg.speed) : ms),
       );
   } else if (!quick && fx!=="coin")
     sound(
@@ -4391,7 +4335,7 @@ function effect(a) {
       cell.style.setProperty("--lag",i*115+"ms");
       cell.classList.add("cracking34");
       const [cx,cy]=locationOf(cell);
-      for(let k=0;k<5;k++){
+      for(let k=0;k<(cfg.eco?2:5);k++){
         const shard=document.createElement("i");
         shard.className="chip34";
         shard.style.cssText="left:"+cx+"px;top:"+cy+"px;--dx:"+(k-2)*10+"px;--dy:"+(17+7*(k%3))+"px;animation-delay:"+(180+i*115+k*16)+"ms";
@@ -4411,10 +4355,10 @@ function effect(a) {
     const counter=seat?.querySelector(".inventory b");
     const [tx,ty]=counter ? locationOf(counter) : [spots[who][0],spots[who][1]-35];
     const dock=counter||seat?.querySelector(".standCaption");
-    dock?.animate([{filter:"brightness(1)"},{filter:"brightness(2.4) drop-shadow(0 0 10px #ffbd32)"},{filter:"brightness(1)"}],{delay:2030,duration:600+95*a.qty});
+    animate(dock, [{filter:"brightness(1)"},{filter:"brightness(2.4) drop-shadow(0 0 10px #ffbd32)"},{filter:"brightness(1)"}],{delay:2030/cfg.speed,duration:(600+95*a.qty)/cfg.speed});
     html+='<div class="reward31" style="left:'+tx+'px;top:'+ty+'px">手牌 +'+a.qty+'</div>';
     html+=Array.from({length:a.qty},(_,i)=>
-      '<div class="prize25" style="--lag:'+95*i+'ms;--sx:'+x+'px;--sy:'+(y-98)+'px;--mid:'+(800+(i-(a.qty-1)/2)*108)+'px;--tx:'+tx+'px;--ty:'+ty+'px;animation-delay:'+95*i+'ms"><i>◆</i><span class="pickBack steel"></span></div>').join("");
+      '<div class="prize25" style="--lag:'+95*i/cfg.speed+'ms;--sx:'+x+'px;--sy:'+(y-98)+'px;--mid:'+(800+(i-(a.qty-1)/2)*108)+'px;--tx:'+tx+'px;--ty:'+ty+'px;animation-delay:'+95*i/cfg.speed+'ms"><i>◆</i><span class="pickBack steel"></span></div>').join("");
   }
   if(a.spellId!=null){
     const [sx,sy]=spots[who],i=a.spellId;
@@ -4422,7 +4366,7 @@ function effect(a) {
   }
   if(fx==="curtainCall"){
     el("notice").innerHTML="";
-    ms=2200;
+    ms=1800/cfg.speed;
     html='<div class="encoreIntro">'+avatar(who)+'<strong>第四枪 · 谢幕</strong><span>第 '+(a.count??a.encore)+' 次发动　·　'+a.encore+' 点伤害</span></div>';
   }
   if (fx === "mana") {
@@ -4518,7 +4462,7 @@ function effect(a) {
               ? "买活"
               : "") +
         Array.from(
-          { length: 14 },
+          { length: cfg.eco ? 4 : 14 },
           (_, i) => '<i style="--a:' + i * 25.714 + 'deg"></i>',
         ).join("") +
         "</div>";
@@ -4538,15 +4482,7 @@ function effect(a) {
             i * 68 +
             'ms">'+(a.why==="治疗"?handHTML("闪"):"")+'</span>',
         ).join("") + drawCount(a);
-      const count = document.querySelector(
-        '[data-seat="' + who + '"] .inventory b',
-      );
-      if (count) {
-        count.textContent = String(a.total - a.qty);
-        setTimeout(() => {
-          count.textContent = a.total;
-        }, 610);
-      }
+
     }
     if (!a.ordinary && !a.transfer && who != null && fx === "coin") {
       let [sx, sy] = fx === "draw" ? [800, 85] : spots[who];
@@ -4615,37 +4551,25 @@ function effect(a) {
       el("notice").replaceChildren();
       html = '<div class="quickNote">' + rich(a.text) + "</div>";
     }
-    if(fx==="heal"){
-      // A local heal may overlap a card in flight. Keep its feedback on the HP frame.
-      const burst=document.createElement("div");
-      burst.className="instantHeal39";
-      burst.innerHTML=html;
-      world.append(burst);
-      rememberPlay(a);
-      sound("heal");
-      voiceEvent(a);
-      setTimeout(()=>burst.remove(),panel?2700:1550);
-      next();
-      return;
-    }
-    enqueueVisual(
-      a,
-      html,
-      overlap ? Math.min(ms,950/cfg.speed) : cfg.speed===3 ? Math.max(310,ms) : a.hero===103 && a.skillName==="枪火谈判" ? 680 : Math.max(1450, Math.min(ms, panel ? 3250 : a.card ? 1700 : 1950)),
-    );
-    next();
+    const lifetime = Math.max(ms, panel ? 1150 : 0, fx==="draw" ? 930 : 0);
+    const box = showVisual(a,html,lifetime);
+    a.presented = true;
+    if (fx === "recast" || fx === "drop") animateDiscard(a,ms,box);
+    const pauseForCue = fx==="turn" ? 470 : fx==="endTurn" ? 200 :
+      fx==="bounty" ? 360 : fx==="drop" || fx==="recast" ? 200 :
+      fx==="curtainCall" ? 450 : fx==="slash" || fx==="card" ? 290 :
+      fx==="pass" || fx==="block" ? 180 : a.guardDraw ? 160 : 80;
+    // Allow the local action bar back immediately after a cost or draw.
+    const delay = who === 0 && ["coin","mana","draw","equip"].includes(fx) ? 0 : pauseForCue;
+    auto(delay / cfg.speed, () => next());
     return;
   }
   floating.innerHTML = html;
   if(fx==="rescueGold"){
     const coin=floating.querySelector(".rescueFlight b");
-    const flip=coin?.getAnimations().find(m=>m.animationName==="coinReveal");
-    const chime=()=>{
-      if(!coin?.isConnected||input!==a)return;
-      if(flip && (flip.currentTime??0)<ms*.405 || paused)return requestAnimationFrame(chime);
-      purchaseSound();
-    };
-    requestAnimationFrame(chime);
+    setTimeout(()=>{
+      if(coin?.isConnected && input===a && !paused) purchaseSound();
+    },ms*.405);
   }
   if(a.onDock51){
     const show=a.onDock51;
@@ -4656,8 +4580,8 @@ function effect(a) {
       const end=arrival.effect.getComputedTiming().endTime;
       let done=false;
       const pulse=()=>{if(!done){done=true;show()}};
-      const tick=()=>{if(done)return;if(arrival.currentTime>=end-170)pulse();else requestAnimationFrame(tick)};
-      arrival.finished.then(pulse,pulse);requestAnimationFrame(tick);
+      const pulseTimer=setTimeout(pulse,Math.max(0,end-170-(arrival.currentTime||0)));
+      arrival.finished.then(pulse,pulse).finally(()=>clearTimeout(pulseTimer));
     }else show();
   }
   const receiver = fx==="inspect" ? (a.success?target:who) : a.transfer?target:who;
@@ -4666,31 +4590,15 @@ function effect(a) {
     if(!counter)continue;
     const style=getComputedStyle(card);
     const end=parseFloat(style.getPropertyValue("--ms"))+(parseFloat(style.getPropertyValue("--lag"))||0);
-    counter.animate([{filter:"none"},{filter:"brightness(2) drop-shadow(0 0 9px #64eaff)"},{filter:"none"}],
+    animate(counter, [{filter:"none"},{filter:"brightness(2) drop-shadow(0 0 9px #64eaff)"},{filter:"none"}],
       {delay:Math.max(0,end-155),duration:225});
   }
-  if(fx==="recast")smash42(a,ms);
-  else if(a.origins?.some(Boolean)){
-    const row=floating.querySelector(".recastStage > div");
-    row.style.animation="none";
-    [...row.children].forEach((n,i)=>{
-      const [tx,ty,w]=locationOf(n);
-      const [sx,sy,width]=a.origins[i]||[855,815,140];
-      sound("moveCard");
-      n.animate([
-        {translate:(sx-tx)+"px "+(sy-ty)+"px",scale:String(width/w)},
-        {translate:"0px 0px",scale:"1",offset:.28},
-        {translate:"0px 0px",scale:"1",opacity:1,offset:.8},
-        {translate:"0px 64px",scale:".78",opacity:0}
-      ],{duration:ms,fill:"both",easing:"cubic-bezier(.25,.08,.25,1)"});
-    });
-  }
+  if (fx === "recast" || fx === "drop") animateDiscard(a,ms,floating);
   if(a.barrel){
     const played=el("ground")?.querySelector(".ago0:has(.barrelLabel)");
     const arrival=played?.getAnimations().find(anim=>anim.animationName==="fromOwner");
-    ms=arrival?Math.max(0,arrival.effect.getTiming().duration-(arrival.currentTime||0)):(cfg.speed===1?960:710);
+    ms=arrival?Math.max(0,arrival.effect.getTiming().duration-(arrival.currentTime||0)):(960 / cfg.speed);
   }
-  if(fx==="roll"&&a.target!=null)ms=cfg.speed===1?2090:cfg.speed===3?820:1640;
   auto(ms, () => {
     if (fx === "roll") rememberPlay(a);
     next();
@@ -4703,7 +4611,7 @@ function rewind(timeout = false) {
   const seconds = Math.max(0.05, amount - (performance.now() - prev) / 1000);
   loadGame(
     {
-      seed: g.seed,v581:!!g.v581,v582:!!g.v582,v59:!!g.v59,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
+      seed: g.seed,v581:!!g.v581,v582:!!g.v582,v59:!!g.v59,v591:!!g.v591,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
       level: g.level,
       upgradeAt: g.upgradeAt,
       bladeAt: g.bladeAt,
@@ -4919,10 +4827,10 @@ function control(key, val) {
       break;
     case "eco":
       cfg.eco=!cfg.eco;
-      for(const anim of document.getAnimations?.()||[])sampleFrames(anim);
+      syncPowerClocks();
       top();notify(cfg.eco?"30 帧省电模式已开启":"省电模式已关闭");break;
     case "speed":
-      cfg.speed = cfg.speed%3+1;
+      cfg.speed = speeds[(speeds.indexOf(cfg.speed)+1) % speeds.length];
       syncSpeed43();
       break;
     case "full":
@@ -4967,7 +4875,7 @@ function control(key, val) {
       modal.querySelectorAll(".scenery button").forEach((b,i)=>b.setAttribute("aria-pressed",i===cfg.scenery));
       break;
     case "rate":
-      cfg.speed = 1 + val;
+      cfg.speed = speeds[val];
       modal.querySelectorAll('[data-do^="rate:"]').forEach(b=>b.classList.toggle("selected",b.dataset.do==="rate:"+val));
       syncSpeed43();
       break;
@@ -5418,21 +5326,24 @@ document.addEventListener("pointerup", (e) => {
   if (j >= 0) seatClick(j);
   else unarm();
 });
-let prevTip;
+let prevTip, lastHoverFrame = 0;
 document.addEventListener("pointermove", (e) => {
-  let [x, y] = at(e);
+  if (!replyDrag && !drag && e.pointerType==="touch") return;
   if (replyDrag && answering() && !paused) {
+    if (cfg.eco && replyDrag.moved && e.timeStamp - replyDrag.lastFrame < 1000/30) return;
+    replyDrag.lastFrame = e.timeStamp;
+    const [x,y] = at(e);
     if (Math.hypot(x - replyDrag.start[0], y - replyDrag.start[1]) > 10)
       replyDrag.moved = true;
-    if (replyDrag.moved)
-      el("targetLine").innerHTML =
-        '<div style="position:absolute;width:145px;height:206px;left:' +
-        (x - 72) +
-        "px;top:" +
-        (y - 102) +
-        'px">' +
-        replyDrag.b.innerHTML +
-        "</div>";
+    if (replyDrag.moved) {
+      if (!replyDrag.preview) {
+        const preview=replyDrag.preview=document.createElement("div");
+        preview.style.cssText="position:absolute;width:145px;height:206px;left:-72px;top:-102px";
+        preview.innerHTML=replyDrag.b.innerHTML;
+        el("targetLine").replaceChildren(preview);
+      }
+      replyDrag.preview.style.transform="translate("+x+"px,"+y+"px)";
+    }
     return;
   }
   if (drag && Math.hypot(drag.x - e.clientX, drag.y - e.clientY) > 7) {
@@ -5446,7 +5357,11 @@ document.addEventListener("pointermove", (e) => {
     return;
   }
 
-  if(e.pointerType!=="touch")showInfo57(e);
+  if(e.pointerType!=="touch"){
+    if (cfg.eco && e.timeStamp-lastHoverFrame < 1000/30 && prevTip && prevTip.contains(e.target)) return;
+    lastHoverFrame = e.timeStamp;
+    showInfo57(e);
+  }
 });
 function showInfo57(e){
   const [x,y]=at(e);
@@ -5586,7 +5501,8 @@ document.addEventListener("pointermove",e=>{
   if(!f.scrolled&&Math.hypot(e.clientX-f.x,e.clientY-f.y)<8){e.stopImmediatePropagation();return}
   clearTimeout(f.timer);
   if(f.list && rotated){
-    f.scrolled=true;
+    if (cfg.eco && f.scrolled && e.timeStamp-f.lastFrame < 1000/30){e.stopImmediatePropagation();return}
+    f.scrolled=true;f.lastFrame=e.timeStamp;
     f.list.scrollTop+=(e.clientX-f.x)/zoomY;f.x=e.clientX;
     e.stopImmediatePropagation();
   }
@@ -5683,6 +5599,32 @@ home();
 soundOn(cfg);
 for(const type of ["pointerdown","keydown","touchend"])document.addEventListener(type,()=>soundOn(cfg),{once:true,passive:true});
 
+// Keep the source outside the gesture stage, including between rounds and rerolls.
+function showJudgment(a) {
+  const title = a.why.split(" ")[0];
+  const owner = g.ps[a.secondRoll ? a.opponent : a.who];
+  const hero = H[owner.hero];
+  const card = Object.values(M).find(c => c.n === title);
+  const skill = hero.skills.findIndex(row => row[0] === title);
+  const key = owner.id + "/" + owner.hero + "/" + title;
+  const previous = el("judgmentInfo");
+  if (previous?.dataset.source === key) return;
+  previous?.remove();
+  if (!card && skill < 0) return;
+
+  const panel = document.createElement("aside");
+  panel.id = "judgmentInfo";
+  panel.dataset.source = key;
+  const label = card ? "神秘牌 · " + card.type : hero.n + " · " + (skill+1) + " 号技能";
+  const art = card ? crop(card.id===112 ? 60 : card.id) : portrait(owner);
+  const rule = card ? card.text : hero.skills[skill][2];
+  const opponent = g.ps[a.kind === "rps" ? (a.secondRoll ? a.who : a.opponent) : a.target];
+  const players = hero.n + (opponent ? "  对  " + H[opponent.hero].n : " 掷骰");
+  panel.innerHTML = '<header>'+art+'<div><small>'+esc(label)+'</small><strong>'+esc(title)+'</strong></div></header>'+
+    '<p>'+esc(rule)+'</p><footer>'+esc(players)+'</footer>';
+  world.append(panel);
+}
+
 // Retain the same three gesture nodes through both secret decisions and the reveal.
 function signChoices42(a,spectator=false){
   if(el("signs42"))return;
@@ -5693,9 +5635,6 @@ function signChoices42(a,spectator=false){
     '<div class="north42">'+avatar(op)+' '+esc(name(g.ps[op]))+'</div><div class="answer42"></div>'+
     '<div class="result42">'+(spectator?"等待双方选择":"选择手势")+'</div>'+
     '<div class="choices42">'+(spectator?"":gestures.map((t,i)=>'<button data-do="ans:'+i+'" aria-label="'+t+'">'+handSign(i)+'</button>').join(""))+'</div>';
-  const card=book.find(c=>c.n===title),hero=g.ps.find(p=>H[p.hero]?.skills.some(s=>s[0]===title));
-  const detail=card?.text||H[hero?.hero]?.skills.find(s=>s[0]===title)?.[2];
-  if(detail)dockSkill('<div class="skillFlash compactSkill"><div><strong>'+esc(title)+'</strong><p>'+esc(detail)+'</p></div></div>');
   world.append(stage);
 }
 function revealSigns42(a){
@@ -5708,16 +5647,16 @@ function revealSigns42(a){
   const opponent=stage.querySelector(".answer42");
   opponent.innerHTML=handSign(north.play,true);
   const fade=[{opacity:0},{opacity:1}];
-  opponent.animate(fade,{duration:315,fill:"both"});
+  animate(opponent, fade,{duration:315/cfg.speed,fill:"both"});
   if(selected){
     const dx=800-locationOf(selected)[0];
     for(const b of row.children){
-      if(b!==selected)b.animate([{opacity:1},{opacity:0}],{duration:Math.abs(dx)>5?105:275,fill:"both"});
-      else b.animate([{translate:"0 0"},{translate:dx+"px 0"}],{duration:375,fill:"both",easing:"cubic-bezier(.42,0,.2,1)"});
+      if(b!==selected)animate(b, [{opacity:1},{opacity:0}],{duration:(Math.abs(dx)>5?105:275)/cfg.speed,fill:"both"});
+      else animate(b, [{translate:"0 0"},{translate:dx+"px 0"}],{duration:375/cfg.speed,fill:"both",easing:"cubic-bezier(.42,0,.2,1)"});
     }
   }else{
     row.innerHTML='<div>'+handSign(south.play)+'<span>'+avatar(south.id)+'</span></div>';
-    row.animate(fade,{duration:315});
+    animate(row, fade,{duration:315/cfg.speed});
   }
   const line=stage.querySelector(".result42");
   line.innerHTML=!result?"平局":south.id===0?(result>0?"你赢了":"对手胜出"):avatar(result>0?south.id:north.id)+" 胜";
@@ -5726,19 +5665,38 @@ function revealSigns42(a){
     if(a.target===0)pts.reverse();
     line.innerHTML+="　"+avatar(south.id)+" "+(pts[0]+Number(result>0))+" ∶ "+(pts[1]+Number(result<0))+" "+avatar(north.id);
   }
-  line.animate(fade,{duration:190,delay:325,fill:"both"});
-  setTimeout(()=>{if(input===a&&!paused)sound("clap")},320);
+  animate(line, fade,{duration:190/cfg.speed,delay:325/cfg.speed,fill:"both"});
+  setTimeout(()=>{if(input===a&&!paused)sound("clap")},320/cfg.speed);
 }
 
-function smash42(a,ms){
-  const row=floating.querySelector(".recastStage > div");
+function animateDiscard(a,ms,root){
+  const fx = a.fx;
+  if(fx==="recast")smash42(a,ms,root);
+  else if(a.origins?.some(Boolean)){
+    const row=root.querySelector(".recastStage > div");
+    row.style.animation="none";
+    [...row.children].forEach((n,i)=>{
+      const [tx,ty,w]=locationOf(n);
+      const [sx,sy,width]=a.origins[i]||[855,815,140];
+      sound("moveCard");
+      animate(n, [
+        {translate:(sx-tx)+"px "+(sy-ty)+"px",scale:String(width/w)},
+        {translate:"0px 0px",scale:"1",offset:.28},
+        {translate:"0px 0px",scale:"1",opacity:1,offset:.8},
+        {translate:"0px 64px",scale:".78",opacity:0}
+      ],{duration:ms,fill:"both",easing:"cubic-bezier(.25,.08,.25,1)"});
+    });
+  }
+}
+function smash42(a,ms,root){
+  const row=root.querySelector(".recastStage > div");
   if(!row)return;
   row.style.animation="none";
   const impact=ms*.55;
   for(const [i,node] of [...row.children].entries()){
     const [x,y,w]=locationOf(node),[sx,sy,sw]=a.origins?.[i]||cardPoint(a.who,"secret");
     sound("moveCard");
-    node.animate([{transform:"translate("+(sx-x)+"px,"+(sy-y)+"px) scale("+(sw?sw/w:.32)+")"},{transform:"none"}],{duration:ms*.27,easing:"ease-out"});
+    animate(node, [{transform:"translate("+(sx-x)+"px,"+(sy-y)+"px) scale("+(sw?sw/w:.32)+")"},{transform:"none"}],{duration:ms*.27,easing:"ease-out"});
     node.style.position="relative";
   }
   setTimeout(()=>{if(row.isConnected&&!paused)sample("recast42")},impact-165);
@@ -5746,7 +5704,7 @@ function smash42(a,ms){
     if(!row.isConnected||paused)return;
     for(const node of row.children){
       const face=node.firstElementChild;
-      const edge=[[0,0],[33,0],[65,0],[100,0],[100,35],[100,70],[100,100],[64,100],[36,100],[0,100],[0,65],[0,32]];
+      const edge=cfg.eco ? [[0,0],[100,0],[100,100],[0,100]] : [[0,0],[33,0],[65,0],[100,0],[100,35],[100,70],[100,100],[64,100],[36,100],[0,100],[0,65],[0,32]];
       for(const [i,[x,y]] of edge.entries()){
         const [u,v]=edge[(i+1)%edge.length],piece=document.createElement("div");
         piece.className="shard42";
@@ -5754,7 +5712,7 @@ function smash42(a,ms){
         piece.append(face.cloneNode(true));
         node.append(piece);
         const dx=x+u-100,dy=y+v-92;
-        piece.animate([{transform:"scale(1)",filter:"brightness(3)"},{transform:"translate("+dx*.55+"px,"+(dy*.64-45)+"px) rotate("+(i%2?19:-24)+"deg)",opacity:1,offset:.41},{transform:"translate("+dx+"px,"+(dy+115)+"px) rotate("+(i%2?75:-72)+"deg)",opacity:0}],{duration:610+i*14,fill:"both",easing:"ease-out"});
+        animate(piece, [{transform:"scale(1)",filter:"brightness(3)"},{transform:"translate("+dx*.55+"px,"+(dy*.64-45)+"px) rotate("+(i%2?19:-24)+"deg)",opacity:1,offset:.41},{transform:"translate("+dx+"px,"+(dy+115)+"px) rotate("+(i%2?75:-72)+"deg)",opacity:0}],{duration:Math.min(ms*.44,610+i*14),fill:"both",easing:"ease-out"});
       }
       face.style.visibility="hidden";
       node.classList.add("shattered42");

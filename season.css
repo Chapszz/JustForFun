@@ -2605,10 +2605,23 @@ body:before {
  mask-image:linear-gradient(90deg,transparent,black 17% 83%,transparent);
  animation-duration:.48s,.9s;animation-delay:0s,.14s}
 #world.battle .turnCenter[data-turn^="回合"]{width:840px;letter-spacing:5px}
-#world.judging #skillDock39{left:77px;top:450px;translate:0 -50%;width:278px}
-#world.judging #skillDock39 .compactSkill{width:100%;display:block;border-radius:14px;padding:22px 23px;background:linear-gradient(155deg,#12343b,#061b24);text-align:left}
-#world.judging #skillDock39 .compactSkill strong{font:700 24px var(--serif);color:#ffda89;border-bottom:1px solid #ddbe705c;padding-bottom:12px}
-#world.judging #skillDock39 .compactSkill p{font:19px/1.65 var(--serif);white-space:normal;color:#f0e7ce;margin:12px 0 0}
+#world.battle.judging #skillDock39 { display:none!important }
+#judgmentInfo {
+  position:absolute; left:56px; top:50%; translate:0 -50%;
+  width:342px; padding:23px; border:1px solid #ab9159; border-radius:15px;
+  z-index:36; pointer-events:none; color:#fff0d4;
+  background:linear-gradient(145deg,#133844fa,#071822fa);
+  box-shadow:0 10px 36px #0007,inset 0 0 0 4px #061c28;
+}
+#judgmentInfo header {display:flex; align-items:center; gap:16px}
+#judgmentInfo header .pic {
+  display:block; position:relative; width:74px; height:80px; flex:none;
+  border:1px solid #c5a467; border-radius:8px; background-size:cover; background-position:center;
+}
+#judgmentInfo small {font:600 17px/1.4 var(--serif); color:#acd6da}
+#judgmentInfo strong {display:block; margin-top:4px; font:800 28px/1.3 var(--serif); color:#ffda89}
+#judgmentInfo p {margin:18px 0; padding-top:16px; border-top:1px solid #b8a06866; font:500 21px/1.55 "PingFang SC","Microsoft YaHei",sans-serif}
+#judgmentInfo footer {position:static; display:block; padding:0; background:none; font-size:18px; color:#acd6da}
 #signs42{position:absolute;inset:0;z-index:26;pointer-events:none;font:700 24px var(--serif);color:#ffe5ac;text-shadow:0 3px 6px #000}
 #signs42>:is(header,div){position:absolute;left:50%;translate:-50% 0;display:flex;align-items:center;gap:15px;white-space:nowrap}
 #signs42 header{top:82px;font-size:27px}
@@ -2764,3 +2777,28 @@ body:before {
 .eco59 #world :is(.orbital svg,.goldDeck .pack,.ability.lit,.spellbtn[data-op],.held.playable,#back),
 .eco59 #world .held.playable::after { animation:none!important }
 #world #replayFX, #world #replayFX * { pointer-events:none!important }
+
+#replayFX .effectLayer {position:absolute; inset:0; pointer-events:none}
+#world:is(.judging,:has(.pickStage:not(.peekMode))) #replayFX { visibility:hidden }
+#world #replayFX .turnCenter { animation-duration: min(var(--ms), 950ms) }
+#world #replayFX .answerFX { animation-duration:min(var(--ms), 680ms) }
+#world .scenery button {width:204px; height:116px}
+body.eco59 *, body.eco59 *::before, body.eco59 *::after {transition:none!important; scroll-behavior:auto!important}
+.eco59 #world .fire i,.eco59 #world .summonPulse>i {animation:none!important}
+.eco59 #world .orbital svg {filter:none}
+.eco59 #world.judging #content:before {backdrop-filter:none; background:#03131be6}
+#world #replayFX .damageNote {top:360px}
+#world #replayFX .quickNote {top:176px}
+#world #replayFX:has(.skillFlash) .damageNote {top:375px}
+#world.battle #replayFX:has(.turnCenter) .quickNote {display:none}
+#world.battle:has(#notice button,#decision button) #replayFX .turnCenter {display:none}
+.eco59 #world .held.responding {outline:3px solid #99ecff}
+
+#world .skipMint .mintCoin {display:none}
+#world .skipMint .flipSteel,#world .skipMint .flipSteel .handFace:after {animation:none}
+#world #replayFX .prize25 {animation-duration:calc(2250ms / var(--rate))}
+#world #replayFX .prize25 i {animation-duration:calc(340ms / var(--rate));animation-delay:calc(820ms / var(--rate) + var(--lag))}
+#world #replayFX .prize25 .pickBack {animation-duration:calc(500ms / var(--rate));animation-delay:calc(870ms / var(--rate) + var(--lag))}
+#world #replayFX .reward31 {animation-duration:calc(840ms / var(--rate));animation-delay:calc(2000ms / var(--rate))}
+#world #replayFX .recastStage {bottom:185px}
+#world.battle:has(#notice button,#decision button) #replayFX .recastStage {visibility:hidden}

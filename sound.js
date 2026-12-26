@@ -28,17 +28,22 @@ let ac,
   i = 0;
 export function soundOn(v) {
   vol = v;
-
-
+  if (!vol.sound) {
+    clearTimeout(seq);
+    seq = 0;
+    syncMusic();
+    if (ac && ac.state !== "suspended") ac.suspend().catch(()=>{});
+    return;
+  }
   if (!ac) {
     try {
       ac = new (window.AudioContext || window.webkitAudioContext)();
-      music();
     } catch {}
   }
-  if (ac && ac.state !== "running") ac.resume().catch(() => {});
+  if (ac && !document.hidden && ac.state !== "running") ac.resume().catch(() => {});
+  if (ac && !seq) music();
   syncMusic();
-  if(ac && !warmed){
+  if(ac && vol.sound && !warmed){
     warmed=true;
     for(const key of ["recast42","mint43","store41","confirm41","barrel41","attention27","ticks27","heal25","hurt25","absorb25"])warm("./art/"+key+".mp3");
     for(const id of ["v72","v73","v74","v75",114])warm("./voices/"+id+".mp3");
@@ -127,28 +132,39 @@ export function warmVoices(heroes){
   // Keep the current match hot without decoding the entire roster.
   for(const path of hot.keys())if(path.startsWith("./voices/")&&!paths.has(Number(path.slice(9,-4)))&&!paths.has(path.slice(9,-4)))hot.delete(path);
   async function worker(){
-    while(ids.length && inBattle())await warm("./voices/"+ids.shift()+".mp3");
+    while(!vol.eco && ids.length && inBattle())await warm("./voices/"+ids.shift()+".mp3");
   }
-  for(let i=0;i<5;i++)worker();
+  if(!vol.eco) for(let i=0;i<5;i++)worker();
 }
 const players = new Set();
 function gain(a, to, ms) {
   const start = performance.now(),
     from = a.volume;
-  cancelAnimationFrame(a.frame);
+  clearTimeout(a.frame);
+  // Let the audio clock perform fades without waking the UI on every display refresh.
+  if (a.level) {
+    const now = ac.currentTime;
+    a.level.cancelScheduledValues(now);
+    a.level.setValueAtTime(from,now);
+    a.level.linearRampToValueAtTime(to,now+ms/1000);
+    if (!to && a !== current) a.frame = setTimeout(()=>{
+      if (a !== current) { a.pause(); players.delete(a); }
+    }, ms+20);
+    return;
+  }
   function adjust(now) {
     const u = Math.max(0, Math.min(1, (now - start) / ms));
     a.volume = Math.min(
       1,
       Math.max(0, from + (to - from) * (0.5 - 0.5 * Math.cos(Math.PI * u))),
     );
-    if (u < 1) a.frame = requestAnimationFrame(adjust);
+    if (u < 1) a.frame = setTimeout(()=>adjust(performance.now()),vol.eco?40:16);
     else if (!to && a !== current) {
       a.pause();
       players.delete(a);
     }
   }
-  a.frame = requestAnimationFrame(adjust);
+  a.frame = setTimeout(()=>adjust(performance.now()),vol.eco?40:16);
 }
 function mix(ms = 420) {
   for (const a of players)
@@ -199,6 +215,7 @@ export function battleMusic(war,left,resumed=false){
   if(war)musicTheme("war40");
   else if(!inBattle() || theme==="war40")musicTheme(resumed?"play":"opening40");
   if(!vol?.sound || !vol.bgm)return;
+  if (vol.eco) return;
   if(!war && left<=16)prepare("war40");
   if(vol.bgm && theme!=="victory40")prepare("victory40");
 }
@@ -218,6 +235,7 @@ async function startTrack() {
     const node=ac.createGain();
     node.gain.value=0;node.connect(ac.destination);
     let source,startedAt=0,offset=0,transition;
+    track.level=node.gain;
     Object.defineProperty(track,"volume",{get:()=>node.gain.value,set:v=>node.gain.value=v});
     track.paused=true;
     track.play=async()=>{
@@ -275,7 +293,7 @@ export function musicTheme(m) {
   }
   if(m==="draft" && vol?.sound && vol.bgm)prepare("opening40");
   syncMusic();
-  if(ac && !warmed){
+  if(ac && vol.sound && !warmed){
     warmed=true;
     for(const key of ["recast42","mint43","store41","confirm41","barrel41","attention27","ticks27","heal25","hurt25","absorb25"])warm("./art/"+key+".mp3");
     for(const id of ["v72","v73","v74","v75",114])warm("./voices/"+id+".mp3");
@@ -301,12 +319,12 @@ function syncMusic() {
   }
 }
 function hush(){
-  for(const v of voices){ v.source?.stop(); v.audio?.pause(); cancelAnimationFrame(v.frame); }
+  for(const v of voices){ v.source?.stop(); v.audio?.pause(); clearTimeout(v.frame); }
   voices.clear();
   activeLines.clear();
 }
 function playLine(hero,id,boost=1){
-  lastPlayed.set(hero,({v39:"v129",v58:"v184",v82:"v144"})[id]||id);
+  lastPlayed.set(hero,id);
   const url="./voices/"+id+".mp3";
   const v={hero,order:++lineNumber};
   voices.add(v);
@@ -331,10 +349,10 @@ function playLine(hero,id,boost=1){
           if(!voices.has(old))return;
           const f=Math.min(1,Math.max(0,1-(now-start)/260));
           old.audio.volume=level*f;
-          if(f)old.frame=requestAnimationFrame(fade);
+          if(f)old.frame=setTimeout(()=>fade(performance.now()),vol.eco?40:16);
           else {old.audio.pause();old.finish()}
         };
-        old.frame=requestAnimationFrame(fade);
+        old.frame=setTimeout(()=>fade(performance.now()),vol.eco?40:16);
       }
   }
   function begin(){
@@ -403,14 +421,29 @@ export function say(hero, key, important = false) {
   playLine(hero,key==="随机牌" ? cycleVoice(hero,ids,lastPlayed.get(hero)) : ids[Math.floor(Math.random()*ids.length)],key==="受伤时"?1.25:1);
 }
 function music() {
+  seq = 0;
+  if (document.hidden || !vol?.sound || !vol.ambient) return;
   rustle(3, 710, 0.026, 0, "ambient");
   seq = setTimeout(music, 6500);
 }
-for (const event of ["pointerdown", "touchend", "pageshow", "visibilitychange"])
+document.addEventListener("visibilitychange",()=>{
+  clearTimeout(seq);
+  seq = 0;
+  if (!ac) return;
+  if (document.hidden || !vol?.sound) {
+    ac.suspend().catch(()=>{});
+    for (const player of players) if (!player.level) player.pause();
+  } else {
+    ac.resume().catch(()=>{});
+    if (current && !current.level) syncMusic();
+    music();
+  }
+});
+for (const event of ["pointerdown", "touchend", "pageshow"])
   addEventListener(
     event,
     () => {
-      if (ac && ac.state !== "running" && !document.hidden)
+      if (vol?.sound && ac && ac.state !== "running" && !document.hidden)
         ac.resume().catch(() => {});
     },
     { passive: true },
