@@ -2748,3 +2748,19 @@ body:before {
 #world .load581 #prep .seventh581 button[data-do]{display:block;width:176px;height:50px;text-align:center;padding:4px}
 #world .load581 #confirmHero{top:799px;left:575px;width:450px;height:77px}
 #world #gameTools [data-do=eco]{width:65px;border-radius:20px;font-size:15px;color:#f7deb0}
+
+.phone57 #world.home .legacyLogo h1 {
+  font-family: "PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+  font-weight: 800;
+  background: none;
+  color: #ffdf91;
+  -webkit-text-fill-color: currentColor;
+  -webkit-text-stroke: 0;
+  filter: none;
+  text-shadow: 0 4px #875323,0 8px #402007,0 10px 10px #000;
+}
+.phone57 #world.home { --serif: "PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif; }
+.eco59 #world .orbital i,.eco59 #world #fx > * { display:none }
+.eco59 #world :is(.orbital svg,.goldDeck .pack,.ability.lit,.spellbtn[data-op],.held.playable,#back),
+.eco59 #world .held.playable::after { animation:none!important }
+#world #replayFX, #world #replayFX * { pointer-events:none!important }

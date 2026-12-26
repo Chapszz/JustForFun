@@ -435,21 +435,21 @@ function manaStrip(p) {
     "</div>"
   );
 }
-let rotated=false,fitFrame;
+let rotated=false,fitFrame,zoomY;
 const phoneMedia=matchMedia("(pointer: coarse), (any-pointer: coarse) and (max-width: 1100px)");
 function fit() {
-  const phone=phoneMedia.matches;
+  const phone=phoneMedia.matches || navigator.maxTouchPoints > 1;
   const css=getComputedStyle(document.documentElement);
   const safe=side=>phone?parseFloat(css.getPropertyValue("--safe-"+side))||0:0;
   const v=phone?window.visualViewport:null;
   const view=boardFit(v?.width||innerWidth,v?.height||innerHeight,
     {left:safe("left"),right:safe("right"),top:safe("top"),bottom:safe("bottom")},phone);
-  rotated=view.rotated;zoom=view.scale;
+  rotated=view.rotated;zoom=view.scale;zoomY=view.scaleY;
   document.body.classList.toggle("phone57",phone);
   document.body.classList.toggle("turned57",rotated);
   world.style.left=(view.x+(v?.offsetLeft||0))+"px";
   world.style.top=(view.y+(v?.offsetTop||0))+"px";
-  world.style.transform="translate(-50%,-50%) "+(rotated?"rotate(90deg) ":"")+"scale("+zoom+")";
+  world.style.transform="translate(-50%,-50%) "+(rotated?"rotate(90deg) ":"")+"scale("+zoom+","+zoomY+")";
   document.body.style.setProperty("--zoom",zoom);
 }
 function scheduleFit(){
@@ -486,6 +486,7 @@ function syncSpeed43(){
   if(button)button.textContent=cfg.speed+"倍";
 }
 function top() {
+  document.body.classList.toggle("eco59",!!cfg.eco);
   const tools =
     (page === "match"
       ? round("log", "对局记录","clock") +
@@ -531,7 +532,19 @@ const latestRunes=[...runeText],latestFlash=spellText[2];
 const oldSkills581=[["热诚", "被动", "每次使用杀造成伤害，摸一张神秘牌。"], ["追击", "大招", "摸一张手牌。击杀或助攻后刷新。"], ["果决", "被动", "手牌均为万能牌。神秘牌可作杀或闪，计入神秘牌使用次数，无金币属性。"], ["星体束缚", "可选", "可令以杀造成伤害者跳过下次摸牌，以神秘牌造成伤害者跳过下次出牌。不同效果可并存，同类不叠加。"], ["调和命运", "大招", "令一名英雄跳过下个回合，期间不可选定。"], ["巨神之力", "被动", "仅首次摸牌阶段，选择将手牌补至 6 张或神秘牌补至 4 张。之后每个摸牌阶段摸 2 张手牌。"]];
 const rows581=oldSkills581.map(([n])=>herb.flatMap(h=>h.skills).find(row=>row[0]===n));
 const latestSkills581=rows581.map(row=>[...row]);
-function matchText581(current){
+const previousSkills = [
+  [92,1,"被动","每回合限一次，使用杀造成伤害后摸一张神秘牌。"],
+  [96,0,"主动","每回合限一次，使用虚拟杀。消耗战禁用。每第四枪伤害 +1，不计次数。"],
+  [96,2,"被动","每第四枪后，对一人造成 1 点伤害，每次递增 1 点。"],
+  [109,0,"被动","打出闪时与一名其他英雄判定，若你赢，对其造成 1 点伤害。"],
+  [111,0,"被动","神秘牌造成伤害时，令自己或一名英雄回复 1 点生命。"]
+].map(([id,index,type,text]) => {
+  const row = H[id].skills[index];
+  return {row, latest:row.slice(1), previous:[type,text]};
+});
+function matchText581(current, latest=true){
+  for (const skill of previousSkills)
+    skill.row.splice(1,2,...(latest ? skill.latest : skill.previous));
   runeText.splice(0,5,...(current?latestRunes:['生命上限 +1，初始生命为 4','弃牌时可多留 1 张手牌','每回合可多用 1 张神秘牌','可单张购买，每回合可分两次购买','弃牌时可多留 1 张神秘牌']));
   spellText[2]=current?latestFlash:latestFlash.split('可反制目标')[0];
   rows581.forEach((row,i)=>row.splice(0,3,...(current?latestSkills581:oldSkills581)[i]));
@@ -619,7 +632,9 @@ function transfer55(out){
   if(out)el("code55").value=exportPoints(ledger());
 }
 function quick54(){
-  if(!g?.ranked||!me.dead||g.finished||!paused)return;
+  if(page!=="match" || !input || g.finished || (!me.dead && !(g.ranked && paused)))return;
+  g.spectate=true;
+  waiting=false;
   close(true);paused=0;stop();
   let n=it.next(input.def);
   while(!n.done)n=it.next(n.value.def);
@@ -698,7 +713,7 @@ function rules() {
     ],
     [
       "手牌与距离",
-      "初始 4 点生命，坚韧初始 5 点。灰格为护盾，先抵挡伤害，再扣生命。额外护盾可叠加，先于固定槽消耗。默认三杀三闪，起手自选四张。主宰额外选择一张杀或闪加入手牌库，起手选五张。执政官的手牌均为万能牌，摸牌阶段先自选两张手牌，再从神秘牌库底摸一张神秘牌，手牌最多六张，主宰七张。手牌背面均为一金币，花费、使用和弃置后回到自己的手牌库。",
+      "初始 4 点生命，坚韧初始 5 点。灰格为护盾，先抵挡伤害，再扣生命。额外护盾可叠加，先于固定槽消耗。默认三杀三闪，起手自选四张。主宰起手选五张，并获得一张神秘牌。执政官的手牌均为万能牌，摸牌阶段先自选两张手牌，再从神秘牌库底摸一张神秘牌，手牌最多六张。手牌背面均为一金币，花费、使用和弃置后回到自己的手牌库。",
       "每回合默认可使用一次杀。距离按存活英雄的最短座次计算。受到杀时可打出闪抵挡，响应打出的杀不扣主动次数。",
     ],
     [
@@ -796,6 +811,7 @@ function pause() {
       '<div class="lobby"><p>对局和倒计时已暂停，进度已保存在本机。</p>' +
       btn("close", "返回对局", "gold") +
       btn("settings", "设置") +
+      (g.ranked ? btn("confirmQuick","快速结算") : "") +
       btn("rules", "游戏规则") +
       btn("home", "退出游戏至主菜单") +
       "</div>",
@@ -890,7 +906,7 @@ function astral() {
   );
 }
 function crest() {
-  return '<div class="legacyLogo"><svg viewBox="0 0 900 360" aria-hidden="true"><defs><linearGradient id="alloy" x2="0" y2="1"><stop stop-color="#936433"/><stop offset=".22" stop-color="#ffeeaf"/><stop offset=".52" stop-color="#af7532"/><stop offset=".83" stop-color="#ffdf91"/><stop offset="1" stop-color="#765526"/></linearGradient><radialGradient id="onyx"><stop stop-color="#193e4c"/><stop offset="1" stop-color="#020b16"/></radialGradient></defs><g fill="url(#onyx)" stroke="url(#alloy)"><path stroke-width="7" d="M60 97Q126 101 162 62H340Q450 -17 560 62H738Q774 101 840 97L800 138V208Q805 257 721 269H556L450 323L344 269H179Q95 257 100 208V138Z"/><path stroke-width="2" d="M88 110Q132 108 168 76H346Q450 0 554 76H732Q768 108 812 110L788 139V208Q786 250 718 256H552L450 306L348 256H182Q114 250 112 208V139Z"/><path d="M450 2L473 37L450 67L427 37Z M450 271L479 300L450 348L421 300Z" fill="#04657c" stroke-width="4"/><path d="M450 11L462 37L450 55L438 37ZM450 280L466 301L450 331L434 301Z" fill="#8ceefb"/></g></svg><h1>联盟杀</h1></div>';
+  return '<div class="legacyLogo"><svg viewBox="0 0 900 360" aria-hidden="true"><defs><linearGradient id="alloy" x2="0" y2="1"><stop stop-color="#936433"/><stop offset=".22" stop-color="#ffeeaf"/><stop offset=".52" stop-color="#af7532"/><stop offset=".83" stop-color="#ffdf91"/><stop offset="1" stop-color="#765526"/></linearGradient><radialGradient id="onyx"><stop stop-color="#193e4c"/><stop offset="1" stop-color="#020b16"/></radialGradient></defs><g fill="url(#onyx)" stroke="url(#alloy)"><path stroke-width="7" d="M60 97Q126 101 162 62H340Q450 -17 560 62H738Q774 101 840 97L800 138V208Q805 257 721 269H556L450 323L344 269H179Q95 257 100 208V138Z"/><path stroke-width="2" d="M88 110Q132 108 168 76H346Q450 0 554 76H732Q768 108 812 110L788 139V208Q786 250 718 256H552L450 306L348 256H182Q114 250 112 208V139Z"/><path d="M450 2L473 37L450 67L427 37Z M450 271L479 300L450 348L421 300Z" fill="#04657c" stroke-width="4"/><path d="M450 11L462 37L450 55L438 37ZM450 280L466 301L450 331L434 301Z" fill="#8ceefb"/></g></svg><h1>符文杀</h1></div>';
 }
 function mainScreen() {
   return (
@@ -941,7 +957,7 @@ function gearSelect(k, labels, ico) {
   );
 }
 function extraCard581(){
- if(!g.v581||me.wild||!(me.hero===106||loadout.rune===1))return "";
+ if(!g.v581||g.v582||me.wild||!(me.hero===106||loadout.rune===1))return "";
  return '<div class="seventh581">主宰 · 固定手牌库 '+["4 杀 3 闪","3 杀 4 闪"].map((v,i)=>'<button class="btn" data-do="preseventh:'+i+'" aria-pressed="'+(loadout.seventh===i)+'">'+v+'</button>').join("")+'</div>';
 }
 function prep() {
@@ -1401,7 +1417,7 @@ const sources = { steel: [], secret: new WeakMap() };
 function locationOf(node) {
   const b = node.getBoundingClientRect(),
     w = world.getBoundingClientRect();
-  return [...boardPoint(w,zoom,rotated,b.left+b.width/2,b.top+b.height/2),
+  return [...boardPoint(w,zoom,rotated,b.left+b.width/2,b.top+b.height/2,zoomY),
     (rotated?b.height:b.width)/zoom];
 }
 function fanSnapshot(type) {
@@ -1914,7 +1930,7 @@ function refresh(aimOnly = false) {
       '</span></div>' +
       '<div class="meter steelMeter"><span>手牌 <b>' +
       me.hand.length +
-      ' / '+(me.v581&&rune(me,1)?7:6)+'</b></span><span data-hint="剩余可用杀次数" class="killLeft">' +
+      ' / '+(me.v581&&!me.v582&&rune(me,1)?7:6)+'</b></span><span data-hint="剩余可用杀次数" class="killLeft">' +
       crop(0) +
       "<b>" +
       (ar === Infinity ? "∞" : ar) +
@@ -2598,7 +2614,7 @@ function stop() {
 function storeGame() {
   if (g && !g.finished && journal)
     set(g.ranked?"rankSave54":"game25", {
-      seed: g.seed,v581:!!g.v581,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
+      seed: g.seed,v581:!!g.v581,v582:!!g.v582,v59:!!g.v59,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
       level: g.level,
       upgradeAt: g.upgradeAt,
       bladeAt: g.bladeAt,
@@ -2648,7 +2664,8 @@ function loadGame(saved, remaining = null, ranked = !!saved?.ranked) {
     !!(saved?.rev27??saved?.decisions?.length),
     saved ? saved.oldDeck33??true : false,
   );
-  g.ranked=ranked;g.v581=saved?!!saved.v581:true;matchText581(g.v581);
+  g.v59=saved?!!saved.v59:true;g.ranked=ranked;g.v581=saved?!!saved.v581:true;g.v582=saved?!!saved.v582:true;matchText581(g.v581,g.v59);
+  if(g.v581&&!g.v582){runeText[1]="起手 5 张，手牌库共 7 张";runeText[2]="开局摸 1 张神秘牌，每回合可用 4 张";}
   g.rev58=saved?.rev58??saved?.decisions?.length??0;g.old58=g.rev58>0;
   g.rev57=saved?.rev57??saved?.decisions?.length??0;g.old57=g.rev57>0;
   g.rev56=saved?.rev56??saved?.decisions?.length??0;g.old56=g.rev56>0;
@@ -2852,9 +2869,7 @@ function next(d) {
   dispatch(n);
 }
 function auto(ms, fn) {
-  if(cfg.eco&&ms>40)requestAnimationFrame(()=>{
-    if(cfg.eco&&world.getAnimations)for(const anim of world.getAnimations({subtree:true}))sampleFrames(anim);
-  });
+
   const id = seq;
   autoT = setTimeout(() => {
     if (!paused && id === seq) fn();
@@ -2881,6 +2896,7 @@ function dispatch(n) {
   }
   const previous=input;
   input = n.value;
+  if (page === "match" && me.dead && !g.ranked) return quick54();
   // Present the conversion with the actual strike/response, retaining the log entry.
   if(page==="match" && input.hero===95 && input.fx==="ability" && input.text==="果决"){
     configureCue(input);
@@ -2947,12 +2963,12 @@ function dispatch(n) {
   if (page === "match") {
     // Hold the previous health strip until its impact can be presented.
     const queuedHeal=input.fx==="heal" && (visuals.length || input.who!==0 || input.skillName==="橘子疗法" || pinned || g.active!==0 || input.angel);
-    if(busyVisual && (input.barrelNo || queuedHeal || ["hit","absorb","revive","death"].includes(input.fx))){
+    if(busyVisual && (input.barrelNo || pinned && queuedHeal || ["revive","death"].includes(input.fx))){
       input.awaitPresentation=true;
       resumeTask();
       return;
     }
-    const localPick = input.who===0 && (isCardPick(input) || (input.fx==="draw" && (input.purchase || input.chosen)));
+    const localPick = input.who===0 && (input.kind!=="fx" || isCardPick(input) || (input.fx==="draw" && (input.purchase || input.chosen)));
     if(busyVisual && !localPick && (input.ward || input.title?.startsWith("低语") || ["draw","secrets","secretsMulti"].includes(input.kind) ||
        ["draw","refill","deal","trap"].includes(input.fx))){
       input.awaitPresentation=true;
@@ -2965,8 +2981,7 @@ function dispatch(n) {
       storeGame();
       open(
         '<div class="roleIntro"><h1>你已阵亡</h1><p>其余玩家身份仍然保密。</p>' +
-          (g.ranked?btn("quick54","快速结算","gold")+btn("close","观战"):
-          btn("close", "继续观战", "gold")+btn("home", "返回主界面")) +
+          btn("quick54","快速结算","gold")+btn("close","观战") +
           "</div>",
         "compact",
       );
@@ -3016,7 +3031,8 @@ function updateClocks(left,total){
   root.classList.toggle("urgent",left<=3);
   for(const row of root.children){
     if(!row.firstElementChild.getAnimations().length) runClock(row.firstElementChild,left,total);
-    row.lastElementChild.textContent=Math.max(0,Math.ceil(left))+"s";
+    const time = Math.max(0,Math.ceil(left))+"s";
+    if(row.lastElementChild.textContent!==time) row.lastElementChild.textContent=time;
   }
 }
 function resumeTask() {
@@ -3026,7 +3042,7 @@ function resumeTask() {
   let a = input,
     p = g.ps[a.who];
   if(a.awaitPresentation){
-    if(busyVisual){auto(45,resumeTask);return}
+    if(busyVisual){waitForVisual();return}
     delete a.awaitPresentation;
     started=performance.now();
     refresh();
@@ -3043,7 +3059,7 @@ function resumeTask() {
       return;
     }
     if(a.fx==="armorGuard"){
-      if(busyVisual){auto(45,resumeTask);return}
+      if(busyVisual){waitForVisual();return}
       rememberPlay(a);
       const slot=el("seats").children[a.who]?.querySelector(".eqlist .eq:last-child");
       if(slot){
@@ -3058,20 +3074,20 @@ function resumeTask() {
       auto(440,()=>next());return;
     }
     if(a.fx==="dry"){
-      if(busyVisual){auto(40,resumeTask);return}
+      if(busyVisual){waitForVisual();return}
       rememberPlay(a);
       floating.innerHTML='<div class="dry27">'+avatar(a.who)+'<strong>低语 · 无合法目标</strong><span>本次未开枪，枪序不变</span></div>';
       auto(2600,()=>next());return;
     }
     if(a.fx==="wardWait"){
-      if(busyVisual){auto(45,resumeTask);return}
+      if(busyVisual){waitForVisual();return}
       const span=(850+Math.random()*1750)/cfg.speed;
       seatClocks(5000);
       auto(span,()=>next());return;
     }
     if(a.converting){voiceEvent(a);auto(0,()=>next());return}
     if(a.fx==="judgeWin"){voiceEvent(a);auto(0,()=>next());return}
-    if(["bounty","hit","absorb","death"].includes(a.fx)&&busyVisual){auto(45,resumeTask);return}
+    if(["bounty","death"].includes(a.fx)&&busyVisual){waitForVisual();return}
     if(a.fx==="coin"&&!a.purchasePlayed){a.purchasePlayed=true;purchaseSound()}
     if (a.resolved) {
       rememberPlay(a);
@@ -3103,7 +3119,7 @@ function resumeTask() {
     if(a.fx==="draw" && a.who===0 && a.why==="摸牌" && !g.old46 && !g.attr){
       rememberPlay(a);
       if(a.hero===91){configureCue(a);voiceEvent(a);dockSkill(abilityPanel(a))}
-      auto(Math.max(0,(a.landing||0)-performance.now()-90),()=>next());
+      auto(0,()=>next());
       return;
     }
     if(a.fx==="draw" && a.who===0 && a.why==="阶段神秘牌"){
@@ -3134,9 +3150,9 @@ function resumeTask() {
           a.fx === "endTurn" ||
           a.fx === "turn" ||
           a.fx === "start" ||
-          a.who !== 0)
+          (a.who !== 0 && !["hit","absorb","heal","equip"].includes(a.fx)))
       ) {
-        auto(80, resumeTask);
+        waitForVisual();
         return;
       }
       effect(a);
@@ -3253,7 +3269,7 @@ function resumeTask() {
       } else next(a.auto);
     }
   };
-  clock = setInterval(tick, 100);
+  clock = setInterval(tick, cfg.eco && !a.race ? 250 : 100);
   tick();
 }
 let trail = [];
@@ -3413,7 +3429,7 @@ function face26(c){
   return smallCard(c.card)+(c.overlay?'<span class="over26">'+c.overlay+'</span>':"");
 }
 function fadeReply(node){
-  const [x,y,w]=locationOf(node),h=node.getBoundingClientRect()[rotated?"width":"height"]/zoom;
+  const [x,y,w]=locationOf(node),h=node.getBoundingClientRect()[rotated?"width":"height"]/zoomY;
   node.getAnimations().forEach(a=>a.cancel());
   node.classList.add("leaving41");
   node.classList.remove("responseCard");
@@ -3983,8 +3999,12 @@ function rememberPlay(a) {
 }
 let visuals = [],
   busyVisual = false,
-  visualClock;
+  visualClock, deferredInput;
+function waitForVisual() {
+  deferredInput = input;
+}
 function flushVisuals() {
+  deferredInput = null;
   clearTimeout(visualClock);
   visuals = [];
   busyVisual = false;
@@ -4037,6 +4057,10 @@ function playVisual() {
     box.remove();
     busyVisual = false;
     playVisual();
+    if (!busyVisual && deferredInput === input && !paused) {
+      deferredInput = null;
+      resumeTask();
+    }
   }, ms);
 }
 function damageText(a) {
@@ -4213,7 +4237,11 @@ function effect(a) {
       hit: 980,
     }[fx] || 620;
   const panel = abilityPanel(a);
-  const quick = !a.barrelNo && !a.locked && !a.wardRoot && a.spellId==null && !(a.hero===96&&a.strikeNo) && !a.barrel && a.skillName!=="橘子疗法" && !["mark","bounty","absorb","hit","death","curtainCall"].includes(fx) &&
+  const overlap = !a.locked && !a.pin && !pinned && !a.barrelNo && !a.barrel &&
+    !a.transfer && !a.wardRoot && !a.hireTargets && !a.angel && !g.ps[who]?.singing &&
+    (["hit","absorb","heal","equip"].includes(fx) || a.spellId === 0 || a.spellId === 1 ||
+      (fx === "ability" && ["光束","风暴","热诚","谢幕"].includes(a.skillName)));
+  const quick = overlap || !a.barrelNo && !a.locked && !a.wardRoot && a.spellId==null && !(a.hero===96&&a.strikeNo) && !a.barrel && a.skillName!=="橘子疗法" && !["mark","bounty","absorb","hit","death","curtainCall"].includes(fx) &&
     !a.hireTargets && !["inspect", "mana"].includes(fx) &&
     !a.pin &&
     !pinned &&
@@ -4351,7 +4379,7 @@ function effect(a) {
       const [x,y,w]=locationOf(cell);
       const glow=document.createElement("div");
       glow.className="fill41";
-      glow.style.cssText="left:"+(x-w/2)+"px;top:"+y+"px;width:"+w+"px;height:"+cell.getBoundingClientRect()[rotated?"width":"height"]/zoom+"px";
+      glow.style.cssText="left:"+(x-w/2)+"px;top:"+y+"px;width:"+w+"px;height:"+cell.getBoundingClientRect()[rotated?"width":"height"]/zoomY+"px";
       world.append(glow);
       glow.onanimationend=()=>glow.remove();
     }
@@ -4395,7 +4423,7 @@ function effect(a) {
   if(fx==="curtainCall"){
     el("notice").innerHTML="";
     ms=2200;
-    html='<div class="encoreIntro">'+avatar(who)+'<strong>第四枪 · 谢幕</strong><span>第 '+a.encore+' 次发动　·　'+a.encore+' 点伤害</span></div>';
+    html='<div class="encoreIntro">'+avatar(who)+'<strong>第四枪 · 谢幕</strong><span>第 '+(a.count??a.encore)+' 次发动　·　'+a.encore+' 点伤害</span></div>';
   }
   if (fx === "mana") {
     el("seats").children[who]?.querySelector(".manaStrip")?.classList.add("manaGrow");
@@ -4603,7 +4631,7 @@ function effect(a) {
     enqueueVisual(
       a,
       html,
-      cfg.speed===3 ? Math.max(310,ms) : a.hero===103 && a.skillName==="枪火谈判" ? 680 : Math.max(1450, Math.min(ms, panel ? 3250 : a.card ? 1700 : 1950)),
+      overlap ? Math.min(ms,950/cfg.speed) : cfg.speed===3 ? Math.max(310,ms) : a.hero===103 && a.skillName==="枪火谈判" ? 680 : Math.max(1450, Math.min(ms, panel ? 3250 : a.card ? 1700 : 1950)),
     );
     next();
     return;
@@ -4675,7 +4703,7 @@ function rewind(timeout = false) {
   const seconds = Math.max(0.05, amount - (performance.now() - prev) / 1000);
   loadGame(
     {
-      seed: g.seed,v581:!!g.v581,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
+      seed: g.seed,v581:!!g.v581,v582:!!g.v582,v59:!!g.v59,ranked:g.ranked,rev58:g.rev58,rev57:g.rev57,rev56:g.rev56,rev55:g.rev55,rev54:g.rev54,
       level: g.level,
       upgradeAt: g.upgradeAt,
       bladeAt: g.bladeAt,
@@ -4976,7 +5004,7 @@ function control(key, val) {
       home();
       break;
     case "start":
-      open('<section class="fanNotice"><h1>免责声明</h1><p>出于对英雄联盟的热爱，我们制作了《联盟杀》。这是一款非官方粉丝作品，<b>免费供大家游玩，不以盈利为目的。</b></p><p>本作只为重温多年前的青春回忆，和个人娱乐。</p><p>相关商标、音乐和素材的权利归原权利人所有。我们尊重原作，无意侵犯他人权益。</p><aside><b>谨防受骗</b><br>如果你付费才玩到这款游戏，说明你已经受骗！</aside>'+btn("acceptNotice","我已阅读并确认","gold")+'</section>',"compact");
+      open('<section class="fanNotice"><h1>免责声明</h1><p>出于对英雄联盟的热爱，我们制作了《符文杀》。这是一款非官方粉丝作品，<b>免费供大家游玩，不以盈利为目的。</b></p><p>本作只为重温多年前的青春回忆，和个人娱乐。</p><p>相关商标、音乐和素材的权利归原权利人所有。我们尊重原作，无意侵犯他人权益。</p><aside><b>谨防受骗</b><br>如果你付费才玩到这款游戏，说明你已经受骗！</aside>'+btn("acceptNotice","我已阅读并确认","gold")+'</section>',"compact");
       break;
     case "acceptNotice":modes54();break;
     case "rank54":
@@ -5014,6 +5042,10 @@ function control(key, val) {
     case "enter54":rank54();break;
     case "go54":loadGame(null,null,true);break;
     case "continue54":loadGame(read("rankSave54"));break;
+    case "confirmQuick":
+      open(heading("快速结算")+'<div class="lobby"><p>AI 将代打至终局，并按实际结果结算积分。</p>'+
+        btn("quick54","确认结算","gold")+btn("pause","取消")+"</div>","compact");
+      break;
     case "quick54":quick54();break;
     case "training54":
       start();
@@ -5343,7 +5375,7 @@ function confirmReply53(i){
 }
 function at(e) {
   let r = world.getBoundingClientRect();
-  return boardPoint(r,zoom,rotated,e.clientX,e.clientY);
+  return boardPoint(r,zoom,rotated,e.clientX,e.clientY,zoomY);
 }
 document.addEventListener("pointerdown", (e) => {
   if (payment || directMode()) return;
@@ -5555,7 +5587,7 @@ document.addEventListener("pointermove",e=>{
   clearTimeout(f.timer);
   if(f.list && rotated){
     f.scrolled=true;
-    f.list.scrollTop+=(e.clientX-f.x)/zoom;f.x=e.clientX;
+    f.list.scrollTop+=(e.clientX-f.x)/zoomY;f.x=e.clientX;
     e.stopImmediatePropagation();
   }
 },true);
